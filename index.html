@@ -423,7 +423,7 @@ function beginRecognition(c, retried) {
       prepare(mode).then(() => beginRecognition(c, true));
       return;
     }
-    tr.started = true; tr.startMs = ms; setM("Listening… say \"testing one two three\""); log("mic: start +" + since()); };
+    tr.started = true; tr.startMs = ms; $("mic").textContent = "Tap to stop"; setM("Listening… say \"testing one two three\", then tap Stop"); log("mic: start +" + since()); };
   r.onaudiostart = () => log("mic: audiostart +" + since());
   r.onsoundstart = () => { tr.sound = true; log("mic: soundstart +" + since()); };
   r.onspeechstart = () => log("mic: speechstart +" + since());
@@ -437,8 +437,8 @@ function beginRecognition(c, retried) {
   };
   r.onerror = (e) => { tr.error = e.error; log("mic: error " + e.error + " +" + since()); };
   r.onend = () => { log("mic: end +" + since()); if (rec === r) endTrial(tr.cont ? "engine ended early" : "phrase done"); };
-  try { r.start(); setM("starting…"); } catch (e) { log("mic: start() threw " + (e && e.name)); endTrial("start threw"); return; }
-  micTimer = setTimeout(() => { endTrial("8 s up"); afterTrial("timer, no tap"); }, 8000);
+  $("mic").textContent = "Tap to stop"; try { r.start(); setM("starting…"); } catch (e) { log("mic: start() threw " + (e && e.name)); endTrial("start threw"); return; }
+  micTimer = setTimeout(() => { endTrial("8 s up"); log("after: skipped (no tap; the app only does this in a tap)"); }, 8000);
 };
 
 // 0.2 s of silence as a WAV data URL (generated here; no file).
@@ -488,6 +488,7 @@ function endTrial(why) {
 }
 
 function report(trial, why) {
+  $("mic").textContent = "Start mic test";
   const heard = trial.results > 0 && trial.text.length > 0;
   const verdict = heard ? "HEARD" : trial.started ? "DEAF (started, no words)" : "DID NOT START";
   setM(verdict + (heard ? ": " + trial.text : ""), heard ? "ok" : "bad");
