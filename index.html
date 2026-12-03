@@ -116,6 +116,11 @@
     <option value="auto">auto</option>
     <option value="play-and-record">play-and-record, back to auto afterwards</option>
   </select>
+  <label for="endMode">How each mic test ends</label>
+  <select id="endMode">
+    <option value="abort">abort() right away (what the app does)</option>
+    <option value="stop">stop(), then wait for it to finish</option>
+  </select>
   <label for="probe">Before recognition</label>
   <select id="probe">
     <option value="none">Nothing extra</option>
@@ -196,7 +201,7 @@ function applyConfig(c) {
 function cfg() {
   return { engine: $("engine").value, playType: $("playType").value, resetAfter: $("resetAfter").checked,
     stopOnHide: $("stopOnHide").checked, hideMode: $("hideMode").value, clip: $("clip").value,
-    cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value };
+    cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value, endMode: $("endMode").value };
 }
 function describe() {
   const c = cfg();
@@ -206,11 +211,11 @@ function describe() {
 function saveConfig() { try { store && store.setItem("audiolab-cfg", JSON.stringify(cfg())); } catch { /* ignore */ } }
 try {
   const c = store && JSON.parse(store.getItem("audiolab-cfg") || "null");
-  if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; saveConfig(); }
+  if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; if (c.endMode) $("endMode").value = c.endMode; saveConfig(); }
   else applyConfig(PRESETS["E0 current app"]);
 } catch { applyConfig(PRESETS["E0 current app"]); }
-for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe"]) {
-  $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe"].includes(id)) stopAll("config changed"); });
+for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode"]) {
+  $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe", "endMode"].includes(id)) stopAll("config changed"); });
 }
 
 // ---------- playback ----------
@@ -255,6 +260,7 @@ async function startPlayback(url, offset, how) {
   if (c.engine === "element") {
     if (!el.src.endsWith(url)) el.src = url;
     try {
+      if (!offset && el.currentTime > 0) el.currentTime = 0;
       if (offset) {
         if (el.readyState < 1) await new Promise((r) => { el.addEventListener("loadedmetadata", r, { once: true }); setTimeout(r, 3000); });
         el.currentTime = offset;
@@ -369,27 +375,28 @@ $("mic").onclick = async () => {
     try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((tr) => tr.stop()); log("mic: getUserMedia probe OK " + (Date.now() - g0) + " ms"); }
     catch (e) { log("mic: getUserMedia probe FAILED " + (e && e.name)); }
   }
-  trial = { t: Date.now(), started: false, sound: false, results: 0, text: "", error: null, cont: c.cont, micType: c.micType, probe: c.probe };
+  trial = { endMode: c.endMode, startMs: null, t: Date.now(), started: false, sound: false, results: 0, text: "", error: null, cont: c.cont, micType: c.micType, probe: c.probe };
   $("transcript").textContent = "";
   log("mic test START · continuous=" + c.cont + " micSession=" + c.micType + " probe=" + c.probe + " · session now " + sessionType() + (lastStopAt ? " · " + ((Date.now() - lastStopAt) / 1000).toFixed(1) + " s after last playback stop" : ""));
   const r = new SR();
   rec = r;
   r.continuous = c.cont; r.interimResults = true; r.lang = "en-US";
-  const since = () => ((Date.now() - trial.t) / 1000).toFixed(1) + " s";
-  r.onstart = () => { trial.started = true; setM("Listening… say \"testing one two three\""); log("mic: start +" + since()); };
+  const tr = trial;
+  const since = () => ((Date.now() - tr.t) / 1000).toFixed(1) + " s";
+  r.onstart = () => { tr.started = true; tr.startMs = Date.now() - tr.t; setM("Listening… say \"testing one two three\""); log("mic: start +" + since()); };
   r.onaudiostart = () => log("mic: audiostart +" + since());
-  r.onsoundstart = () => { trial.sound = true; log("mic: soundstart +" + since()); };
+  r.onsoundstart = () => { tr.sound = true; log("mic: soundstart +" + since()); };
   r.onspeechstart = () => log("mic: speechstart +" + since());
   r.onresult = (e) => {
-    trial.results++;
+    tr.results++;
     let text = "";
     for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript + " ";
-    trial.text = text.trim();
-    $("transcript").textContent = trial.text;
-    if (trial.results === 1) log("mic: first result +" + since());
+    tr.text = text.trim();
+    $("transcript").textContent = tr.text;
+    if (tr.results === 1) log("mic: first result +" + since());
   };
-  r.onerror = (e) => { trial.error = e.error; log("mic: error " + e.error + " +" + since()); };
-  r.onend = () => { log("mic: end +" + since()); if (rec === r) endTrial(trial.cont ? "engine ended early" : "phrase done"); };
+  r.onerror = (e) => { tr.error = e.error; log("mic: error " + e.error + " +" + since()); };
+  r.onend = () => { log("mic: end +" + since()); if (rec === r) endTrial(tr.cont ? "engine ended early" : "phrase done"); };
   try { r.start(); setM("starting…"); } catch (e) { log("mic: start() threw " + (e && e.name)); endTrial("start threw"); return; }
   micTimer = setTimeout(() => endTrial("8 s up"), 8000);
 };
@@ -398,15 +405,28 @@ function endTrial(why) {
   if (!trial) return;
   const r = rec; rec = null;
   clearTimeout(micTimer);
+  const t = trial; trial = null;
+  if (r && t.endMode === "stop" && why !== "phrase done" && why !== "engine ended early") {
+    setM("finishing…");
+    const done = () => { r.onend = r.onresult = r.onerror = null; report(t, why + " (stop)"); };
+    const guard = setTimeout(() => { log("mic: no end within 3 s after stop(), aborting"); try { r.abort(); } catch { /* ended */ } done(); }, 3000);
+    r.onend = () => { clearTimeout(guard); log("mic: end after stop() +" + ((Date.now() - t.t) / 1000).toFixed(1) + " s"); done(); };
+    try { r.stop(); } catch { clearTimeout(guard); done(); }
+    return;
+  }
   if (r) { r.onend = r.onresult = r.onerror = null; try { r.abort(); } catch { /* ended */ } }
+  report(t, why);
+}
+
+function report(trial, why) {
   const heard = trial.results > 0 && trial.text.length > 0;
   const verdict = heard ? "HEARD" : trial.started ? "DEAF (started, no words)" : "DID NOT START";
   setM(verdict + (heard ? ": " + trial.text : ""), heard ? "ok" : "bad");
   log("MIC RESULT " + verdict + " · why=" + why + " · sound=" + trial.sound + " · results=" + trial.results +
     " · error=" + (trial.error || "none") + " · text=\"" + trial.text.slice(0, 60) + "\" · " + describe() +
-    " · continuous=" + trial.cont + " micSession=" + trial.micType + " probe=" + trial.probe);
+    " · continuous=" + trial.cont + " micSession=" + trial.micType + " probe=" + trial.probe + " · end=" + trial.endMode +
+    " · startedAfter=" + (trial.startMs == null ? "never" : (trial.startMs / 1000).toFixed(1) + " s"));
   if (trial.micType === "play-and-record") setSession("auto", "after mic");
-  trial = null;
 }
 
 // ---------- results ----------
