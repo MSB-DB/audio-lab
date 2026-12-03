@@ -121,6 +121,13 @@
     <option value="abort">abort() right away (what the app does)</option>
     <option value="stop">stop(), then wait for it to finish</option>
   </select>
+  <label for="after">Right after each mic test ends (like the app's stop tap)</label>
+  <select id="after">
+    <option value="none">Nothing</option>
+    <option value="speech">Silent built-in speech utterance</option>
+    <option value="clip">Silent clip on the audio element</option>
+    <option value="both">Both (what the app does when you tap stop)</option>
+  </select>
   <label for="probe">Before recognition</label>
   <select id="probe">
     <option value="none">Nothing extra</option>
@@ -132,7 +139,7 @@
   </select>
   <div class="check"><input type="checkbox" id="retryFast"><label for="retryFast">If it "starts" in under 0.2 s (the deaf sign), stop it, do the step above, and try once more</label></div>
   <button class="primary big" id="mic">Start mic test</button>
-  <p class="small">When it says Listening, say <b>"testing one two three"</b>. It stops by itself after 8 seconds.</p>
+  <p class="small">When it says Listening, say <b>"testing one two three"</b>, then <b>tap the button again to stop</b> (or it stops by itself after 8 seconds).</p>
   <p class="small">Mic: <span id="mstate" class="status">idle</span></p>
   <div id="transcript"></div>
 </div>
@@ -206,7 +213,7 @@ function applyConfig(c) {
 function cfg() {
   return { engine: $("engine").value, playType: $("playType").value, resetAfter: $("resetAfter").checked,
     stopOnHide: $("stopOnHide").checked, hideMode: $("hideMode").value, clip: $("clip").value,
-    cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value, endMode: $("endMode").value, retryFast: $("retryFast").checked };
+    cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value, endMode: $("endMode").value, retryFast: $("retryFast").checked, after: $("after").value };
 }
 function describe() {
   const c = cfg();
@@ -216,11 +223,11 @@ function describe() {
 function saveConfig() { try { store && store.setItem("audiolab-cfg", JSON.stringify(cfg())); } catch { /* ignore */ } }
 try {
   const c = store && JSON.parse(store.getItem("audiolab-cfg") || "null");
-  if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; if (c.endMode) $("endMode").value = c.endMode; $("retryFast").checked = !!c.retryFast; saveConfig(); }
+  if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; if (c.endMode) $("endMode").value = c.endMode; $("retryFast").checked = !!c.retryFast; if (c.after) $("after").value = c.after; saveConfig(); }
   else applyConfig(PRESETS["E0 current app"]);
 } catch { applyConfig(PRESETS["E0 current app"]); }
-for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode", "retryFast"]) {
-  $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe", "endMode", "retryFast"].includes(id)) stopAll("config changed"); });
+for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode", "retryFast", "after"]) {
+  $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe", "endMode", "retryFast", "after"].includes(id)) stopAll("config changed"); });
 }
 
 // ---------- playback ----------
@@ -369,7 +376,7 @@ let rec = null, micTimer = null, trial = null;
 function setM(s, cls) { $("mstate").textContent = s; $("mstate").className = "status " + (cls || ""); }
 
 $("mic").onclick = async () => {
-  if (rec || trial) { endTrial("tapped again"); return; }
+  if (rec || trial) { endTrial("tapped again"); afterTrial("tap"); return; }
   if (!SR) { setM("speech recognition not available", "bad"); return; }
   const c = cfg();
   if (playing) stopAll("mic tap");
@@ -431,8 +438,37 @@ function beginRecognition(c, retried) {
   r.onerror = (e) => { tr.error = e.error; log("mic: error " + e.error + " +" + since()); };
   r.onend = () => { log("mic: end +" + since()); if (rec === r) endTrial(tr.cont ? "engine ended early" : "phrase done"); };
   try { r.start(); setM("starting…"); } catch (e) { log("mic: start() threw " + (e && e.name)); endTrial("start threw"); return; }
-  micTimer = setTimeout(() => endTrial("8 s up"), 8000);
+  micTimer = setTimeout(() => { endTrial("8 s up"); afterTrial("timer, no tap"); }, 8000);
 };
+
+// 0.2 s of silence as a WAV data URL (generated here; no file).
+function silentWav() {
+  const n = 8820, b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
+  const w = (o, str) => { for (let i = 0; i < str.length; i++) v.setUint8(o + i, str.charCodeAt(i)); };
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 44100, true); v.setUint32(28, 88200, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  let bin = ""; const u8 = new Uint8Array(b); for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+  return "data:audio/wav;base64," + btoa(bin);
+}
+const SILENT = silentWav();
+function afterTrial(how) {
+  const mode = cfg().after;
+  if (mode === "none") return;
+  if (mode === "speech" || mode === "both") {
+    try {
+      const u = new SpeechSynthesisUtterance(" "); u.volume = 0;
+      u.onstart = () => log("after: silent utterance started"); u.onend = () => log("after: silent utterance ended");
+      u.onerror = (e) => log("after: silent utterance error " + e.error);
+      speechSynthesis.speak(u); log("after: silent utterance queued (" + how + ")");
+    } catch (e) { log("after: utterance failed " + (e && e.name)); }
+  }
+  if (mode === "clip" || mode === "both") {
+    if (!el.paused) el.pause();
+    el.src = SILENT;
+    el.play().then(() => log("after: silent clip played (" + how + ")")).catch((e) => log("after: silent clip refused " + (e && e.name) + " (" + how + ")"));
+  }
+}
 
 function endTrial(why) {
   if (!trial) return;
