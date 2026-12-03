@@ -137,6 +137,11 @@
     <option value="pnr-wait">Reset: session play-and-record, back to auto, wait 2.5 s</option>
     <option value="wait">Just wait 2.5 s</option>
   </select>
+  <p class="small">Also before recognition (the app does all three before every recording):</p>
+  <div class="check"><input type="checkbox" id="bQuery"><label for="bQuery">Ask the browser for the microphone permission state</label></div>
+  <div class="check"><input type="checkbox" id="bCancel"><label for="bCancel">Cancel built-in speech (speechSynthesis.cancel)</label></div>
+  <div class="check"><input type="checkbox" id="bPause"><label for="bPause">Pause the audio element</label></div>
+  <button id="appPreset">Set everything like the app</button>
   <div class="check"><input type="checkbox" id="retryFast"><label for="retryFast">If it "starts" in under 0.2 s (the deaf sign), stop it, do the step above, and try once more</label></div>
   <button class="primary big" id="mic">Start mic test</button>
   <p class="small">When it says Listening, say <b>"testing one two three"</b>, then <b>tap the button again to stop</b> (or it stops by itself after 8 seconds).</p>
@@ -213,7 +218,7 @@ function applyConfig(c) {
 function cfg() {
   return { engine: $("engine").value, playType: $("playType").value, resetAfter: $("resetAfter").checked,
     stopOnHide: $("stopOnHide").checked, hideMode: $("hideMode").value, clip: $("clip").value,
-    cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value, endMode: $("endMode").value, retryFast: $("retryFast").checked, after: $("after").value };
+    cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value, endMode: $("endMode").value, retryFast: $("retryFast").checked, after: $("after").value, bQuery: $("bQuery").checked, bCancel: $("bCancel").checked, bPause: $("bPause").checked };
 }
 function describe() {
   const c = cfg();
@@ -223,11 +228,11 @@ function describe() {
 function saveConfig() { try { store && store.setItem("audiolab-cfg", JSON.stringify(cfg())); } catch { /* ignore */ } }
 try {
   const c = store && JSON.parse(store.getItem("audiolab-cfg") || "null");
-  if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; if (c.endMode) $("endMode").value = c.endMode; $("retryFast").checked = !!c.retryFast; if (c.after) $("after").value = c.after; saveConfig(); }
+  if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; if (c.endMode) $("endMode").value = c.endMode; $("retryFast").checked = !!c.retryFast; if (c.after) $("after").value = c.after; $("bQuery").checked = !!c.bQuery; $("bCancel").checked = !!c.bCancel; $("bPause").checked = !!c.bPause; saveConfig(); }
   else applyConfig(PRESETS["E0 current app"]);
 } catch { applyConfig(PRESETS["E0 current app"]); }
-for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode", "retryFast", "after"]) {
-  $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe", "endMode", "retryFast", "after"].includes(id)) stopAll("config changed"); });
+for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode", "retryFast", "after", "bQuery", "bCancel", "bPause"]) {
+  $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe", "endMode", "retryFast", "after", "bQuery", "bCancel", "bPause"].includes(id)) stopAll("config changed"); });
 }
 
 // ---------- playback ----------
@@ -381,8 +386,19 @@ $("mic").onclick = async () => {
   const c = cfg();
   if (playing) stopAll("mic tap");
   setSession(c.micType, "before mic");
+  if (c.bCancel) { try { speechSynthesis.cancel(); log("before: speechSynthesis.cancel()"); } catch (e) { log("before: cancel failed " + (e && e.name)); } }
+  if (c.bPause) { if (!el.paused) el.pause(); log("before: audio element paused"); }
+  if (c.bQuery) {
+    try { const st = await navigator.permissions.query({ name: "microphone" }); log("before: permission state = " + st.state); }
+    catch (e) { log("before: permission query failed " + (e && e.name)); }
+  }
   if (c.probe !== "none") await prepare(c.probe);
   beginRecognition(c, false);
+};
+$("appPreset").onclick = () => {
+  $("cont").value = "true"; $("micType").value = "(leave)"; $("endMode").value = "abort"; $("probe").value = "none";
+  $("after").value = "both"; $("bQuery").checked = true; $("bCancel").checked = true; $("bPause").checked = true; $("retryFast").checked = false;
+  saveConfig(); log("preset: mic like the app (continuous, abort, after=both, query+cancel+pause before)");
 };
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -495,7 +511,7 @@ function report(trial, why) {
   log("MIC RESULT " + verdict + " · why=" + why + " · sound=" + trial.sound + " · results=" + trial.results +
     " · error=" + (trial.error || "none") + " · text=\"" + trial.text.slice(0, 60) + "\" · " + describe() +
     " · continuous=" + trial.cont + " micSession=" + trial.micType + " probe=" + trial.probe + " · end=" + trial.endMode +
-    " · startedAfter=" + (trial.startMs == null ? "never" : (trial.startMs / 1000).toFixed(1) + " s") + (trial.retried ? " · AFTER RETRY" : "") + " · retryFast=" + $("retryFast").checked);
+    " · startedAfter=" + (trial.startMs == null ? "never" : (trial.startMs / 1000).toFixed(1) + " s") + (trial.retried ? " · AFTER RETRY" : "") + " · retryFast=" + $("retryFast").checked + " · after=" + cfg().after + " · before=" + [cfg().bQuery && "query", cfg().bCancel && "cancel", cfg().bPause && "pause"].filter(Boolean).join("+"));
   if (trial.micType === "play-and-record") setSession("auto", "after mic");
 }
 
