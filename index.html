@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Audio Lab">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Audio Lab</title>
+<!--
+  Isolated iPhone audio test page: microphone after playback / backgrounding,
+  Silent Mode playback, stop on lock, lock-screen media player. Synthetic clips only.
+  No network calls except loading its own clips. No production code, data,
+  credentials or analytics. Results stay on the phone until copied by hand.
+-->
+<style>
+  :root { --bg:#151515; --fg:#eee; --mut:#9a9a9a; --card:#222; --line:#383838; --acc:#7bb6a0; --bad:#e07a6a; --ok:#8fd19e; }
+  @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --bg:#fafafa; --fg:#111; --mut:#555; --card:#fff; --line:#ddd; --acc:#2f7d62; --bad:#b33b2b; --ok:#2b7a3d; } }
+  :root[data-theme="light"] { --bg:#fafafa; --fg:#111; --mut:#555; --card:#fff; --line:#ddd; --acc:#2f7d62; --bad:#b33b2b; --ok:#2b7a3d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 -apple-system, system-ui, sans-serif; padding:16px; padding-top:max(16px, env(safe-area-inset-top)); }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:16px; margin:0 0 8px; }
+  p.small, .small { color:var(--mut); font-size:13px; margin:4px 0; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin:12px 0; }
+  label { display:block; margin:6px 0 2px; font-size:14px; }
+  select, button { font:inherit; }
+  select { width:100%; padding:8px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--fg); }
+  button { padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--fg); margin:4px 4px 0 0; }
+  button.primary { background:var(--acc); color:#111; border-color:var(--acc); }
+  button.big { width:100%; padding:14px; font-size:17px; margin-top:8px; }
+  .row { display:flex; flex-wrap:wrap; gap:4px; }
+  .presets button { font-size:13px; padding:8px 10px; }
+  .status { font-weight:600; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  #transcript { min-height:2.8em; padding:8px; border:1px dashed var(--line); border-radius:8px; margin-top:8px; white-space:pre-wrap; }
+  #log { width:100%; height:220px; font:12px/1.35 ui-monospace, Menlo, monospace; background:var(--bg); color:var(--fg); border:1px solid var(--line); border-radius:8px; padding:6px; }
+  .check { display:flex; align-items:center; gap:8px; margin:6px 0; font-size:14px; }
+  .check input { width:20px; height:20px; }
+  #resumeBar { display:none; }
+</style>
+</head>
+<body>
+<h1>Audio Lab</h1>
+<p class="small">Test page only. Synthetic voice clips, nothing is sent anywhere. Copy the results at the bottom when asked.</p>
+<div class="card small" id="env"></div>
+
+<div class="card">
+  <h2>1. Playback approach</h2>
+  <div class="row presets" id="presets"></div>
+  <label for="engine">Engine</label>
+  <select id="engine">
+    <option value="element">Audio element (what the app uses now)</option>
+    <option value="webaudio">Web Audio</option>
+  </select>
+  <label for="playType">Audio session while playing</label>
+  <select id="playType">
+    <option value="(leave)">(don't set)</option>
+    <option value="auto">auto</option>
+    <option value="playback">playback</option>
+    <option value="ambient">ambient</option>
+    <option value="transient">transient</option>
+    <option value="transient-solo">transient-solo</option>
+  </select>
+  <div class="check"><input type="checkbox" id="resetAfter"><label for="resetAfter">Set session back to "auto" after playback stops</label></div>
+  <div class="check"><input type="checkbox" id="stopOnHide"><label for="stopOnHide">Stop when the screen locks or the app is left (offer Resume)</label></div>
+  <label for="hideMode">How to stop on lock / leave</label>
+  <select id="hideMode">
+    <option value="pause">Pause</option>
+    <option value="release">Pause and release (element: clear source; Web Audio: suspend)</option>
+    <option value="close">Web Audio: close the context (element: same as release)</option>
+  </select>
+  <label for="clip">Clip</label>
+  <select id="clip">
+    <option value="clips/long.m4a">Long synthetic sentence, 26 s (AAC)</option>
+    <option value="clips/short.m4a">Short synthetic sentence, 3 s (AAC)</option>
+  </select>
+  <div class="row">
+    <button class="primary" id="play">Play</button>
+    <button id="stop">Stop (cut off)</button>
+    <button id="timer">Play short clip in 10 s, no tap</button>
+  </div>
+  <div id="resumeBar"><button class="primary big" id="resume">Resume</button></div>
+  <p class="small">Playback: <span id="pstate" class="status">idle</span></p>
+  <p class="small">Your observations (tap one of each after the matching test):</p>
+  <div class="row">
+    <button data-obs="silent: heard">Silent Mode: heard it</button>
+    <button data-obs="silent: NOT heard">Silent Mode: not heard</button>
+  </div>
+  <div class="row">
+    <button data-obs="lock: kept playing">Locked: kept playing</button>
+    <button data-obs="lock: stopped">Locked: stopped</button>
+  </div>
+  <div class="row">
+    <button data-obs="lock screen: media player SHOWN">Lock screen: player shown</button>
+    <button data-obs="lock screen: no player">Lock screen: no player</button>
+  </div>
+  <div class="row">
+    <button data-obs="volume/route: normal speaker">Sound: normal speaker</button>
+    <button data-obs="volume/route: quiet or earpiece">Sound: quiet / earpiece</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>2. Microphone test</h2>
+  <label for="cont">Recognition mode</label>
+  <select id="cont">
+    <option value="true">Continuous (what the app uses now)</option>
+    <option value="false">Single phrase</option>
+  </select>
+  <label for="micType">Audio session before the mic starts</label>
+  <select id="micType">
+    <option value="(leave)">(don't set)</option>
+    <option value="auto">auto</option>
+    <option value="play-and-record">play-and-record, back to auto afterwards</option>
+  </select>
+  <button class="primary big" id="mic">Start mic test</button>
+  <p class="small">When it says Listening, say <b>"testing one two three"</b>. It stops by itself after 8 seconds.</p>
+  <p class="small">Mic: <span id="mstate" class="status">idle</span></p>
+  <div id="transcript"></div>
+</div>
+
+<div class="card">
+  <h2>3. Results</h2>
+  <div class="row">
+    <button id="note">Add a note</button>
+    <button class="primary" id="copy">Copy results</button>
+    <button id="clear">Clear results</button>
+  </div>
+  <textarea id="log" readonly></textarea>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const t0 = Date.now();
+const lines = [];
+let store = null;
+try { store = window.localStorage; } catch { store = null; }
+try { const saved = store && store.getItem("audiolab-log"); if (saved) lines.push(...JSON.parse(saved)); } catch { /* ignore */ }
+
+function stamp() { const d = new Date(); return d.toTimeString().slice(0, 8); }
+function log(msg) {
+  lines.push(stamp() + "  " + msg);
+  $("log").value = lines.join("\n");
+  $("log").scrollTop = $("log").scrollHeight;
+  try { store && store.setItem("audiolab-log", JSON.stringify(lines.slice(-800))); } catch { /* ignore */ }
+}
+
+// ---------- environment ----------
+const AS = navigator.audioSession;
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const standalone = window.navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+function sessionType() { try { return AS ? AS.type : "n/a"; } catch { return "error"; } }
+function setSession(type, why) {
+  if (type === "(leave)") return;
+  if (!AS) { log("session: audioSession not supported (wanted " + type + ", " + why + ")"); return; }
+  try { AS.type = type; log("session: set " + type + " (" + why + ") -> reads " + sessionType()); }
+  catch (e) { log("session: set " + type + " FAILED " + (e && e.name)); }
+}
+function showEnv() {
+  $("env").innerHTML =
+    "Mode: <b>" + (standalone ? "Home Screen app" : "Safari tab") + "</b> · audioSession: <b>" + (AS ? "yes (" + sessionType() + ")" : "no") +
+    "</b> · speech: <b>" + (SR ? "yes" : "no") + "</b> · Web Audio: <b>" + (window.AudioContext || window.webkitAudioContext ? "yes" : "no") + "</b>";
+}
+showEnv();
+log("--- page loaded · " + (standalone ? "home-screen" : "safari") + " · " + navigator.userAgent.replace(/^Mozilla\/5\.0 /, ""));
+
+// ---------- config ----------
+const PRESETS = {
+  "E0 current app": { engine: "element", playType: "(leave)", resetAfter: false, stopOnHide: false, hideMode: "pause" },
+  "E1 element+playback+stop": { engine: "element", playType: "playback", resetAfter: true, stopOnHide: true, hideMode: "release" },
+  "E2 element+ambient": { engine: "element", playType: "ambient", resetAfter: true, stopOnHide: true, hideMode: "release" },
+  "W0 web audio default": { engine: "webaudio", playType: "(leave)", resetAfter: false, stopOnHide: false, hideMode: "pause" },
+  "W1 web audio+playback+suspend": { engine: "webaudio", playType: "playback", resetAfter: true, stopOnHide: true, hideMode: "release" },
+  "W2 web audio+playback+close": { engine: "webaudio", playType: "playback", resetAfter: true, stopOnHide: true, hideMode: "close" },
+};
+for (const name of Object.keys(PRESETS)) {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => { applyConfig(PRESETS[name]); log("preset: " + name + " · " + describe()); };
+  $("presets").appendChild(b);
+}
+function applyConfig(c) {
+  $("engine").value = c.engine; $("playType").value = c.playType; $("resetAfter").checked = c.resetAfter;
+  $("stopOnHide").checked = c.stopOnHide; $("hideMode").value = c.hideMode;
+  saveConfig();
+}
+function cfg() {
+  return { engine: $("engine").value, playType: $("playType").value, resetAfter: $("resetAfter").checked,
+    stopOnHide: $("stopOnHide").checked, hideMode: $("hideMode").value, clip: $("clip").value,
+    cont: $("cont").value === "true", micType: $("micType").value };
+}
+function describe() {
+  const c = cfg();
+  return "engine=" + c.engine + " play=" + c.playType + " resetAfter=" + c.resetAfter + " stopOnHide=" + c.stopOnHide +
+    " hideMode=" + c.hideMode + " clip=" + c.clip.replace("clips/", "");
+}
+function saveConfig() { try { store && store.setItem("audiolab-cfg", JSON.stringify(cfg())); } catch { /* ignore */ } }
+try {
+  const c = store && JSON.parse(store.getItem("audiolab-cfg") || "null");
+  if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; }
+  else applyConfig(PRESETS["E0 current app"]);
+} catch { applyConfig(PRESETS["E0 current app"]); }
+for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType"]) {
+  $(id).addEventListener("change", () => { saveConfig(); if (id !== "cont" && id !== "micType") stopAll("config changed"); });
+}
+
+// ---------- playback ----------
+const el = new Audio();
+el.preload = "auto";
+el.setAttribute("playsinline", "");
+let ctx = null, source = null, buffers = {}, wa = { startedAt: 0, offset: 0 };
+let playing = false, resumeAt = null, playingClip = null;
+
+function setP(s) { $("pstate").textContent = s; }
+function position() {
+  if (!playing) return 0;
+  if (cfg().engine === "element") return el.currentTime || 0;
+  return ctx ? ctx.currentTime - wa.startedAt + wa.offset : 0;
+}
+
+el.addEventListener("playing", () => log("element: playing"));
+el.addEventListener("pause", () => log("element: pause at " + el.currentTime.toFixed(1) + " s"));
+el.addEventListener("ended", () => { log("element: ended"); finished("ended"); });
+el.addEventListener("error", () => log("element: error " + (el.error && el.error.code)));
+
+function ensureCtx() {
+  if (ctx && ctx.state !== "closed") return ctx;
+  const C = window.AudioContext || window.webkitAudioContext;
+  ctx = new C();
+  ctx.onstatechange = () => log("webaudio: context " + ctx.state);
+  log("webaudio: new context (" + ctx.state + ")");
+  return ctx;
+}
+async function buffer(url) {
+  if (buffers[url]) return buffers[url];
+  const data = await (await fetch(url)).arrayBuffer();
+  buffers[url] = await ensureCtx().decodeAudioData(data);
+  return buffers[url];
+}
+
+async function startPlayback(url, offset, how) {
+  const c = cfg();
+  stopAll("new playback", true);
+  setSession(c.playType, "before playback");
+  playingClip = url;
+  if (c.engine === "element") {
+    if (!el.src.endsWith(url)) el.src = url;
+    try {
+      if (offset) {
+        if (el.readyState < 1) await new Promise((r) => { el.addEventListener("loadedmetadata", r, { once: true }); setTimeout(r, 3000); });
+        el.currentTime = offset;
+      }
+      await el.play();
+      playing = true; setP("playing (element)");
+      log("play OK (" + how + ") element from " + (offset || 0).toFixed(1) + " s");
+    } catch (e) {
+      log("play REFUSED (" + how + ") element: " + (e && e.name)); setP("refused: " + (e && e.name));
+    }
+    return;
+  }
+  try {
+    const ac = ensureCtx();
+    // resume() is inside the tap for taps; for the timer test this is the no-gesture case.
+    if (ac.state !== "running") { await Promise.race([ac.resume(), new Promise((r) => setTimeout(r, 1500))]); }
+    if (ac.state !== "running") { log("play REFUSED (" + how + ") webaudio: context " + ac.state); setP("refused: context " + ac.state); return; }
+    const buf = await buffer(url);
+    source = ac.createBufferSource();
+    source.buffer = buf;
+    source.connect(ac.destination);
+    const mine = source;
+    source.onended = () => { if (source === mine && playing) { log("webaudio: ended"); finished("ended"); } };
+    wa = { startedAt: ac.currentTime, offset: offset || 0 };
+    source.start(0, offset || 0);
+    playing = true; setP("playing (web audio)");
+    log("play OK (" + how + ") webaudio from " + (offset || 0).toFixed(1) + " s");
+  } catch (e) {
+    log("play FAILED (" + how + ") webaudio: " + (e && (e.name + " " + e.message)));
+    setP("failed");
+  }
+}
+
+function finished(why) {
+  playing = false; setP("idle (" + why + ")");
+  if (cfg().resetAfter) setSession("auto", "after playback " + why);
+}
+
+function stopAll(why, quiet) {
+  const c = cfg();
+  const was = playing;
+  if (!el.paused) el.pause();
+  if (source) { try { source.onended = null; source.stop(); } catch { /* not started */ } source = null; }
+  playing = false;
+  if (was) { if (!quiet) log("stopped (" + why + ")"); finished(why); }
+  else if (!quiet) setP("idle");
+  return c;
+}
+
+async function stopForHide() {
+  const c = cfg();
+  const pos = position();
+  if (!playing) return;
+  resumeAt = { pos, clip: playingClip };
+  stopAll("page hidden");
+  if (c.hideMode !== "pause") {
+    if (c.engine === "element") { el.removeAttribute("src"); el.load(); log("element: source released"); }
+    else if (ctx) {
+      if (c.hideMode === "close") { try { await ctx.close(); } catch { /* ignore */ } buffers = {}; log("webaudio: context closed"); }
+      else { try { await ctx.suspend(); } catch { /* ignore */ } log("webaudio: suspended"); }
+    }
+  }
+  log("will offer Resume from " + pos.toFixed(1) + " s");
+}
+
+$("play").onclick = () => { resumeAt = null; $("resumeBar").style.display = "none"; log("tap Play · " + describe()); startPlayback(cfg().clip, 0, "tap"); };
+$("stop").onclick = () => { const p = position(); stopAll("tap Stop at " + p.toFixed(1) + " s"); };
+$("resume").onclick = () => {
+  if (!resumeAt) return;
+  $("resumeBar").style.display = "none";
+  const r = resumeAt; resumeAt = null;
+  log("tap Resume from " + r.pos.toFixed(1) + " s");
+  startPlayback(r.clip, Math.max(0, r.pos - 1), "resume tap");
+};
+$("timer").onclick = () => {
+  log("timer test armed (10 s, no tap) · " + describe());
+  setP("timer armed…");
+  setTimeout(() => startPlayback("clips/short.m4a", 0, "timer, no tap"), 10000);
+};
+for (const b of document.querySelectorAll("[data-obs]")) b.onclick = () => log("OBSERVED " + b.dataset.obs + " · " + describe());
+
+// ---------- visibility ----------
+document.addEventListener("visibilitychange", () => {
+  log("page " + document.visibilityState + (playing ? " while playing at " + position().toFixed(1) + " s" : ""));
+  if (document.visibilityState === "hidden") {
+    if (cfg().stopOnHide) stopForHide();
+    if (rec) log("mic: page hidden during mic test");
+  } else {
+    showEnv();
+    if (resumeAt) { $("resume").textContent = "Resume from " + resumeAt.pos.toFixed(0) + " s"; $("resumeBar").style.display = "block"; }
+    if (ctx) log("webaudio: context is " + ctx.state + " on return");
+  }
+});
+window.addEventListener("pagehide", () => log("pagehide"));
+window.addEventListener("pageshow", (e) => log("pageshow" + (e.persisted ? " (from cache)" : "")));
+
+// ---------- microphone ----------
+let rec = null, micTimer = null, trial = null;
+function setM(s, cls) { $("mstate").textContent = s; $("mstate").className = "status " + (cls || ""); }
+
+$("mic").onclick = () => {
+  if (rec) { endTrial("tapped again"); return; }
+  if (!SR) { setM("speech recognition not available", "bad"); return; }
+  const c = cfg();
+  if (playing) stopAll("mic tap");
+  setSession(c.micType, "before mic");
+  trial = { t: Date.now(), started: false, sound: false, results: 0, text: "", error: null, cont: c.cont, micType: c.micType };
+  $("transcript").textContent = "";
+  log("mic test START · continuous=" + c.cont + " micSession=" + c.micType + " · session now " + sessionType());
+  const r = new SR();
+  rec = r;
+  r.continuous = c.cont; r.interimResults = true; r.lang = "en-US";
+  const since = () => ((Date.now() - trial.t) / 1000).toFixed(1) + " s";
+  r.onstart = () => { trial.started = true; setM("Listening… say \"testing one two three\""); log("mic: start +" + since()); };
+  r.onaudiostart = () => log("mic: audiostart +" + since());
+  r.onsoundstart = () => { trial.sound = true; log("mic: soundstart +" + since()); };
+  r.onspeechstart = () => log("mic: speechstart +" + since());
+  r.onresult = (e) => {
+    trial.results++;
+    let text = "";
+    for (let i = 0; i < e.results.length; i++) text += e.results[i][0].transcript + " ";
+    trial.text = text.trim();
+    $("transcript").textContent = trial.text;
+    if (trial.results === 1) log("mic: first result +" + since());
+  };
+  r.onerror = (e) => { trial.error = e.error; log("mic: error " + e.error + " +" + since()); };
+  r.onend = () => { log("mic: end +" + since()); if (rec === r) endTrial(trial.cont ? "engine ended early" : "phrase done"); };
+  try { r.start(); setM("starting…"); } catch (e) { log("mic: start() threw " + (e && e.name)); endTrial("start threw"); return; }
+  micTimer = setTimeout(() => endTrial("8 s up"), 8000);
+};
+
+function endTrial(why) {
+  if (!trial) return;
+  const r = rec; rec = null;
+  clearTimeout(micTimer);
+  if (r) { r.onend = r.onresult = r.onerror = null; try { r.abort(); } catch { /* ended */ } }
+  const heard = trial.results > 0 && trial.text.length > 0;
+  const verdict = heard ? "HEARD" : trial.started ? "DEAF (started, no words)" : "DID NOT START";
+  setM(verdict + (heard ? ": " + trial.text : ""), heard ? "ok" : "bad");
+  log("MIC RESULT " + verdict + " · why=" + why + " · sound=" + trial.sound + " · results=" + trial.results +
+    " · error=" + (trial.error || "none") + " · text=\"" + trial.text.slice(0, 60) + "\" · " + describe() +
+    " · continuous=" + trial.cont + " micSession=" + trial.micType);
+  if (trial.micType === "play-and-record") setSession("auto", "after mic");
+  trial = null;
+}
+
+// ---------- results ----------
+$("note").onclick = () => { const n = prompt("Note to add to the results:"); if (n) log("NOTE " + n); };
+$("copy").onclick = async () => {
+  const text = lines.join("\n");
+  try { await navigator.clipboard.writeText(text); log("(results copied)"); alert("Copied. Paste them into the chat."); }
+  catch { $("log").select(); alert("Copy failed: the results box is selected, use Copy from the menu."); }
+};
+$("clear").onclick = () => { if (confirm("Clear all results on this phone?")) { lines.length = 0; try { store && store.removeItem("audiolab-log"); } catch { /* ignore */ } log("--- results cleared"); } };
+$("log").value = lines.join("\n");
+</script>
+</body>
+</html>
