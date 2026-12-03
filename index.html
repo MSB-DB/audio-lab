@@ -125,7 +125,12 @@
   <select id="probe">
     <option value="none">Nothing extra</option>
     <option value="gum">Open and close the mic with getUserMedia first (like the app's first capture after launch)</option>
+    <option value="ambient">Reset: session ambient, wait, back to auto</option>
+    <option value="playback">Reset: session playback, wait, back to auto</option>
+    <option value="pnr-wait">Reset: session play-and-record, back to auto, wait 2.5 s</option>
+    <option value="wait">Just wait 2.5 s</option>
   </select>
+  <div class="check"><input type="checkbox" id="retryFast"><label for="retryFast">If it "starts" in under 0.2 s (the deaf sign), stop it, do the step above, and try once more</label></div>
   <button class="primary big" id="mic">Start mic test</button>
   <p class="small">When it says Listening, say <b>"testing one two three"</b>. It stops by itself after 8 seconds.</p>
   <p class="small">Mic: <span id="mstate" class="status">idle</span></p>
@@ -201,7 +206,7 @@ function applyConfig(c) {
 function cfg() {
   return { engine: $("engine").value, playType: $("playType").value, resetAfter: $("resetAfter").checked,
     stopOnHide: $("stopOnHide").checked, hideMode: $("hideMode").value, clip: $("clip").value,
-    cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value, endMode: $("endMode").value };
+    cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value, endMode: $("endMode").value, retryFast: $("retryFast").checked };
 }
 function describe() {
   const c = cfg();
@@ -211,11 +216,11 @@ function describe() {
 function saveConfig() { try { store && store.setItem("audiolab-cfg", JSON.stringify(cfg())); } catch { /* ignore */ } }
 try {
   const c = store && JSON.parse(store.getItem("audiolab-cfg") || "null");
-  if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; if (c.endMode) $("endMode").value = c.endMode; saveConfig(); }
+  if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; if (c.endMode) $("endMode").value = c.endMode; $("retryFast").checked = !!c.retryFast; saveConfig(); }
   else applyConfig(PRESETS["E0 current app"]);
 } catch { applyConfig(PRESETS["E0 current app"]); }
-for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode"]) {
-  $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe", "endMode"].includes(id)) stopAll("config changed"); });
+for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode", "retryFast"]) {
+  $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe", "endMode", "retryFast"].includes(id)) stopAll("config changed"); });
 }
 
 // ---------- playback ----------
@@ -369,13 +374,30 @@ $("mic").onclick = async () => {
   const c = cfg();
   if (playing) stopAll("mic tap");
   setSession(c.micType, "before mic");
-  if (c.probe === "gum" && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-    setM("opening mic (getUserMedia)…");
-    const g0 = Date.now();
-    try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((tr) => tr.stop()); log("mic: getUserMedia probe OK " + (Date.now() - g0) + " ms"); }
+  if (c.probe !== "none") await prepare(c.probe);
+  beginRecognition(c, false);
+};
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function prepare(mode) {
+  setM("preparing (" + mode + ")…");
+  const g0 = Date.now();
+  if (mode === "gum") {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((x) => x.stop()); log("mic: getUserMedia probe OK " + (Date.now() - g0) + " ms"); }
     catch (e) { log("mic: getUserMedia probe FAILED " + (e && e.name)); }
+  } else if (mode === "ambient" || mode === "playback") {
+    setSession(mode, "reset"); await pause(300); setSession("auto", "reset"); await pause(300);
+  } else if (mode === "pnr-wait") {
+    setSession("play-and-record", "reset"); await pause(100); setSession("auto", "reset"); await pause(2500);
+  } else if (mode === "wait") {
+    await pause(2500);
   }
-  trial = { endMode: c.endMode, startMs: null, t: Date.now(), started: false, sound: false, results: 0, text: "", error: null, cont: c.cont, micType: c.micType, probe: c.probe };
+  log("mic: prepare " + mode + " done " + (Date.now() - g0) + " ms");
+}
+
+function beginRecognition(c, retried) {
+  trial = { retried, endMode: c.endMode, startMs: null, t: Date.now(), started: false, sound: false, results: 0, text: "", error: null, cont: c.cont, micType: c.micType, probe: c.probe };
   $("transcript").textContent = "";
   log("mic test START · continuous=" + c.cont + " micSession=" + c.micType + " probe=" + c.probe + " · session now " + sessionType() + (lastStopAt ? " · " + ((Date.now() - lastStopAt) / 1000).toFixed(1) + " s after last playback stop" : ""));
   const r = new SR();
@@ -383,7 +405,18 @@ $("mic").onclick = async () => {
   r.continuous = c.cont; r.interimResults = true; r.lang = "en-US";
   const tr = trial;
   const since = () => ((Date.now() - tr.t) / 1000).toFixed(1) + " s";
-  r.onstart = () => { tr.started = true; tr.startMs = Date.now() - tr.t; setM("Listening… say \"testing one two three\""); log("mic: start +" + since()); };
+  r.onstart = () => {
+    const ms = Date.now() - tr.t;
+    if (!retried && $("retryFast").checked && ms < 200 && rec === r) {
+      log("mic: started in " + ms + " ms (deaf sign) -> stop, prepare, retry once");
+      clearTimeout(micTimer); rec = null; trial = null;
+      r.onstart = r.onaudiostart = r.onsoundstart = r.onspeechstart = r.onresult = r.onerror = r.onend = null;
+      try { r.abort(); } catch { /* ended */ }
+      const mode = c.probe === "none" ? "ambient" : c.probe;
+      prepare(mode).then(() => beginRecognition(c, true));
+      return;
+    }
+    tr.started = true; tr.startMs = ms; setM("Listening… say \"testing one two three\""); log("mic: start +" + since()); };
   r.onaudiostart = () => log("mic: audiostart +" + since());
   r.onsoundstart = () => { tr.sound = true; log("mic: soundstart +" + since()); };
   r.onspeechstart = () => log("mic: speechstart +" + since());
@@ -425,7 +458,7 @@ function report(trial, why) {
   log("MIC RESULT " + verdict + " · why=" + why + " · sound=" + trial.sound + " · results=" + trial.results +
     " · error=" + (trial.error || "none") + " · text=\"" + trial.text.slice(0, 60) + "\" · " + describe() +
     " · continuous=" + trial.cont + " micSession=" + trial.micType + " probe=" + trial.probe + " · end=" + trial.endMode +
-    " · startedAfter=" + (trial.startMs == null ? "never" : (trial.startMs / 1000).toFixed(1) + " s"));
+    " · startedAfter=" + (trial.startMs == null ? "never" : (trial.startMs / 1000).toFixed(1) + " s") + (trial.retried ? " · AFTER RETRY" : "") + " · retryFast=" + $("retryFast").checked);
   if (trial.micType === "play-and-record") setSession("auto", "after mic");
 }
 
