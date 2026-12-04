@@ -67,6 +67,7 @@
   </select>
   <div class="check"><input type="checkbox" id="resetAfter"><label for="resetAfter">Set session back to "auto" after playback stops</label></div>
   <div class="check"><input type="checkbox" id="clearMS"><label for="clearMS">Clear the media session after playback stops (no title, state "none")</label></div>
+  <div class="check"><input type="checkbox" id="frozenFix"><label for="frozenFix">If the audio clock is frozen after Play, suspend and resume the context and start again</label></div>
   <div class="check"><input type="checkbox" id="stopOnHide"><label for="stopOnHide">Stop when the screen locks or the app is left (offer Resume)</label></div>
   <label for="hideMode">How to stop on lock / leave</label>
   <select id="hideMode">
@@ -208,6 +209,7 @@ const PRESETS = {
   "W2 web audio+playback+close": { engine: "webaudio", playType: "playback", resetAfter: true, stopOnHide: true, hideMode: "close" },
   "W3 web audio+play-and-record": { engine: "webaudio", playType: "play-and-record", resetAfter: true, stopOnHide: true, hideMode: "release" },
   "W4 web audio+playback+clear": { engine: "webaudio", playType: "playback", resetAfter: true, stopOnHide: true, hideMode: "release", clearMS: true },
+  "W5 web audio+playback+frozen fix": { engine: "webaudio", playType: "playback", resetAfter: true, stopOnHide: true, hideMode: "release", frozenFix: true },
 };
 for (const name of Object.keys(PRESETS)) {
   const b = document.createElement("button");
@@ -217,18 +219,18 @@ for (const name of Object.keys(PRESETS)) {
 }
 function applyConfig(c) {
   $("engine").value = c.engine; $("playType").value = c.playType; $("resetAfter").checked = c.resetAfter;
-  $("stopOnHide").checked = c.stopOnHide; $("hideMode").value = c.hideMode; $("clearMS").checked = !!c.clearMS;
+  $("stopOnHide").checked = c.stopOnHide; $("hideMode").value = c.hideMode; $("clearMS").checked = !!c.clearMS; $("frozenFix").checked = !!c.frozenFix;
   saveConfig();
 }
 function cfg() {
   return { engine: $("engine").value, playType: $("playType").value, resetAfter: $("resetAfter").checked,
-    stopOnHide: $("stopOnHide").checked, hideMode: $("hideMode").value, clearMS: $("clearMS").checked, clip: $("clip").value,
+    stopOnHide: $("stopOnHide").checked, hideMode: $("hideMode").value, clearMS: $("clearMS").checked, frozenFix: $("frozenFix").checked, clip: $("clip").value,
     cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value, endMode: $("endMode").value, retryFast: $("retryFast").checked, after: $("after").value, bQuery: $("bQuery").checked, bCancel: $("bCancel").checked, bPause: $("bPause").checked, minimal: $("minimal").checked };
 }
 function describe() {
   const c = cfg();
   return "engine=" + c.engine + " play=" + c.playType + " resetAfter=" + c.resetAfter + " stopOnHide=" + c.stopOnHide +
-    " hideMode=" + c.hideMode + " clearMS=" + c.clearMS + " clip=" + c.clip.replace("clips/", "");
+    " hideMode=" + c.hideMode + " clearMS=" + c.clearMS + " frozenFix=" + c.frozenFix + " clip=" + c.clip.replace("clips/", "");
 }
 function saveConfig() { try { store && store.setItem("audiolab-cfg", JSON.stringify(cfg())); } catch { /* ignore */ } }
 try {
@@ -236,7 +238,7 @@ try {
   if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; if (c.endMode) $("endMode").value = c.endMode; $("retryFast").checked = !!c.retryFast; if (c.after) $("after").value = c.after; $("bQuery").checked = !!c.bQuery; $("bCancel").checked = !!c.bCancel; $("bPause").checked = !!c.bPause; $("minimal").checked = !!c.minimal; saveConfig(); }
   else applyConfig(PRESETS["E0 current app"]);
 } catch { applyConfig(PRESETS["E0 current app"]); }
-for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode", "retryFast", "after", "bQuery", "bCancel", "bPause", "minimal", "clearMS"]) {
+for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode", "retryFast", "after", "bQuery", "bCancel", "bPause", "minimal", "clearMS", "frozenFix"]) {
   $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe", "endMode", "retryFast", "after", "bQuery", "bCancel", "bPause", "minimal"].includes(id)) stopAll("config changed"); });
 }
 
@@ -310,10 +312,37 @@ async function startPlayback(url, offset, how) {
     source.start(0, offset || 0);
     playing = true; setP("playing (web audio)");
     log("play OK (" + how + ") webaudio from " + (offset || 0).toFixed(1) + " s");
+    checkClock(mine, ac, offset || 0, how, c.frozenFix, 1);
   } catch (e) {
     log("play FAILED (" + how + ") webaudio: " + (e && (e.name + " " + e.message)));
     setP("failed");
   }
+}
+
+// Diagnostic, always on: does the audio clock actually move after a "successful" start?
+function checkClock(mine, ac, offset, how, fix, attempt) {
+  const t0 = ac.currentTime;
+  setTimeout(async () => {
+    if (source !== mine || !playing) return;
+    const moved = ac.currentTime - t0;
+    if (moved > 0.2) { log("webaudio: clock moving OK (" + moved.toFixed(2) + " s in 0.7 s, attempt " + attempt + ")"); return; }
+    log("webaudio: CLOCK FROZEN (moved " + moved.toFixed(2) + " s in 0.7 s, state " + ac.state + ", attempt " + attempt + ")");
+    if (!fix || attempt > 1) { if (fix) log("webaudio: frozen fix FAILED, still frozen"); return; }
+    try { mine.onended = null; mine.stop(); } catch { /* not started */ }
+    source = null; playing = false;
+    try { await ac.suspend(); log("webaudio: frozen fix: suspended"); } catch (e) { log("webaudio: frozen fix: suspend failed " + (e && e.name)); }
+    await Promise.race([ac.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+    log("webaudio: frozen fix: context " + ac.state + " after resume");
+    if (ac.state !== "running") { log("webaudio: frozen fix FAILED (context " + ac.state + ")"); setP("failed"); finished("frozen"); return; }
+    const buf = await buffer(playingClip);
+    source = ac.createBufferSource(); source.buffer = buf; source.connect(ac.destination);
+    const again = source;
+    source.onended = () => { if (source === again && playing) { log("webaudio: ended"); finished("ended"); } };
+    wa = { startedAt: ac.currentTime, offset };
+    source.start(0, offset); playing = true; setP("playing (web audio)");
+    log("webaudio: frozen fix: started again (" + how + ")");
+    checkClock(again, ac, offset, how, fix, attempt + 1);
+  }, 700);
 }
 
 let lastStopAt = 0;
