@@ -63,8 +63,10 @@
     <option value="ambient">ambient</option>
     <option value="transient">transient</option>
     <option value="transient-solo">transient-solo</option>
+    <option value="play-and-record">play-and-record</option>
   </select>
   <div class="check"><input type="checkbox" id="resetAfter"><label for="resetAfter">Set session back to "auto" after playback stops</label></div>
+  <div class="check"><input type="checkbox" id="clearMS"><label for="clearMS">Clear the media session after playback stops (no title, state "none")</label></div>
   <div class="check"><input type="checkbox" id="stopOnHide"><label for="stopOnHide">Stop when the screen locks or the app is left (offer Resume)</label></div>
   <label for="hideMode">How to stop on lock / leave</label>
   <select id="hideMode">
@@ -204,6 +206,8 @@ const PRESETS = {
   "W0 web audio default": { engine: "webaudio", playType: "(leave)", resetAfter: false, stopOnHide: false, hideMode: "pause" },
   "W1 web audio+playback+suspend": { engine: "webaudio", playType: "playback", resetAfter: true, stopOnHide: true, hideMode: "release" },
   "W2 web audio+playback+close": { engine: "webaudio", playType: "playback", resetAfter: true, stopOnHide: true, hideMode: "close" },
+  "W3 web audio+play-and-record": { engine: "webaudio", playType: "play-and-record", resetAfter: true, stopOnHide: true, hideMode: "release" },
+  "W4 web audio+playback+clear": { engine: "webaudio", playType: "playback", resetAfter: true, stopOnHide: true, hideMode: "release", clearMS: true },
 };
 for (const name of Object.keys(PRESETS)) {
   const b = document.createElement("button");
@@ -213,18 +217,18 @@ for (const name of Object.keys(PRESETS)) {
 }
 function applyConfig(c) {
   $("engine").value = c.engine; $("playType").value = c.playType; $("resetAfter").checked = c.resetAfter;
-  $("stopOnHide").checked = c.stopOnHide; $("hideMode").value = c.hideMode;
+  $("stopOnHide").checked = c.stopOnHide; $("hideMode").value = c.hideMode; $("clearMS").checked = !!c.clearMS;
   saveConfig();
 }
 function cfg() {
   return { engine: $("engine").value, playType: $("playType").value, resetAfter: $("resetAfter").checked,
-    stopOnHide: $("stopOnHide").checked, hideMode: $("hideMode").value, clip: $("clip").value,
+    stopOnHide: $("stopOnHide").checked, hideMode: $("hideMode").value, clearMS: $("clearMS").checked, clip: $("clip").value,
     cont: $("cont").value === "true", micType: $("micType").value, probe: $("probe").value, endMode: $("endMode").value, retryFast: $("retryFast").checked, after: $("after").value, bQuery: $("bQuery").checked, bCancel: $("bCancel").checked, bPause: $("bPause").checked, minimal: $("minimal").checked };
 }
 function describe() {
   const c = cfg();
   return "engine=" + c.engine + " play=" + c.playType + " resetAfter=" + c.resetAfter + " stopOnHide=" + c.stopOnHide +
-    " hideMode=" + c.hideMode + " clip=" + c.clip.replace("clips/", "");
+    " hideMode=" + c.hideMode + " clearMS=" + c.clearMS + " clip=" + c.clip.replace("clips/", "");
 }
 function saveConfig() { try { store && store.setItem("audiolab-cfg", JSON.stringify(cfg())); } catch { /* ignore */ } }
 try {
@@ -232,7 +236,7 @@ try {
   if (c) { applyConfig(c); $("clip").value = c.clip; $("cont").value = String(c.cont); $("micType").value = c.micType; if (c.probe) $("probe").value = c.probe; if (c.endMode) $("endMode").value = c.endMode; $("retryFast").checked = !!c.retryFast; if (c.after) $("after").value = c.after; $("bQuery").checked = !!c.bQuery; $("bCancel").checked = !!c.bCancel; $("bPause").checked = !!c.bPause; $("minimal").checked = !!c.minimal; saveConfig(); }
   else applyConfig(PRESETS["E0 current app"]);
 } catch { applyConfig(PRESETS["E0 current app"]); }
-for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode", "retryFast", "after", "bQuery", "bCancel", "bPause", "minimal"]) {
+for (const id of ["engine", "playType", "resetAfter", "stopOnHide", "hideMode", "clip", "cont", "micType", "probe", "endMode", "retryFast", "after", "bQuery", "bCancel", "bPause", "minimal", "clearMS"]) {
   $(id).addEventListener("change", () => { saveConfig(); log("setting: " + id + " = " + ($(id).type === "checkbox" ? $(id).checked : $(id).value)); if (!["cont", "micType", "probe", "endMode", "retryFast", "after", "bQuery", "bCancel", "bPause", "minimal"].includes(id)) stopAll("config changed"); });
 }
 
@@ -317,6 +321,12 @@ function finished(why) {
   lastStopAt = Date.now();
   playing = false; setP("idle (" + why + ")");
   if (cfg().resetAfter) setSession("auto", "after playback " + why);
+  if (cfg().clearMS) clearMediaSession(why);
+}
+function clearMediaSession(why) {
+  if (!("mediaSession" in navigator)) { log("media session: not supported"); return; }
+  try { navigator.mediaSession.metadata = null; navigator.mediaSession.playbackState = "none"; log("media session: cleared (" + why + ")"); }
+  catch (e) { log("media session: clear FAILED " + (e && e.name)); }
 }
 
 function stopAll(why, quiet) {
