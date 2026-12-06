@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Audio Lab">
+<title>Audio Lab: Recorder (V0-1)</title>
+<!--
+  V0-1: MediaRecorder on iOS Safari. Isolated test page. Records the microphone
+  in memory only: nothing is stored (no localStorage, IndexedDB, cookies or
+  cache) and nothing is sent anywhere; no network calls at all. The recording
+  is dropped when the page closes or the next trial starts. Results are numbers
+  only (no audio, no words) and leave the phone only if copied by hand.
+-->
+<style>
+  :root { --bg:#151515; --fg:#eee; --mut:#9a9a9a; --card:#222; --line:#383838; --acc:#7bb6a0; --bad:#e07a6a; --ok:#8fd19e; }
+  @media (prefers-color-scheme: light) { :root { --bg:#fafafa; --fg:#111; --mut:#555; --card:#fff; --line:#ddd; --acc:#2f7d62; --bad:#b33b2b; --ok:#2b7a3d; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 -apple-system, system-ui, sans-serif; padding:16px; padding-top:max(16px, env(safe-area-inset-top)); }
+  h1 { font-size:20px; margin:0 0 4px; } .mut { color:var(--mut); font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin:12px 0; }
+  button { font:inherit; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:12px 14px; margin:4px 4px 4px 0; }
+  #rec { width:100%; padding:22px; font-size:20px; background:var(--acc); color:#000; border:0; }
+  #rec.on { background:var(--bad); }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:13px; margin:0; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+</style>
+</head>
+<body>
+<h1>Recorder test (V0-1)</h1>
+<div class="mut">Nothing is saved or sent. Audio stays in memory until the next trial or until you close the page.</div>
+
+<div class="card"><pre id="env"></pre></div>
+
+<div class="card">
+  <button id="rec">Start recording</button>
+  <div id="status" class="mut">Ready. Trial 1 will be the first recording since this page opened.</div>
+  <div style="margin-top:8px">
+    <button id="play" disabled>Play last recording</button>
+    <button id="copy">Copy results</button>
+  </div>
+</div>
+
+<div class="card"><pre id="out">No trials yet.</pre></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const TYPES = ["audio/mp4", "audio/mp4;codecs=mp4a.40.2", "audio/aac", "audio/webm", "audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/wav"];
+const env = {
+  page: "recorder v0-1.1",
+  ua: navigator.userAgent,
+  standalone: !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches),
+  mediaRecorder: typeof MediaRecorder !== "undefined",
+  supported: typeof MediaRecorder !== "undefined" ? TYPES.filter((t) => { try { return MediaRecorder.isTypeSupported(t); } catch { return false; } }) : [],
+};
+$("env").textContent = JSON.stringify(env, null, 1);
+
+const trials = [];
+let stream = null, rec = null, chunks = [], t = {}, lastUrl = null, pageLoaded = performance.now();
+const db = (x) => (x > 0 ? Math.max(-120, Math.round(20 * Math.log10(x) * 10) / 10) : -120);
+const ms = (a, b) => (a != null && b != null ? Math.round(b - a) : null);
+
+function levels(buf) {
+  const d = buf.getChannelData(0), sr = buf.sampleRate, n = d.length;
+  const rms = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += d[i] * d[i]; return b > a ? Math.sqrt(s / (b - a)) : 0; };
+  let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(d[i]));
+  const half = Math.min(n, Math.round(sr * 0.5));
+  // Loudest 100 ms window, and when speech first appears (first 50 ms window within 20 dB of the loudest).
+  const w = Math.round(sr * 0.05); let loud = 0; const win = [];
+  for (let i = 0; i + w <= n; i += w) { const r = rms(i, i + w); win.push(r); loud = Math.max(loud, r); }
+  const firstSound = win.findIndex((r) => r > loud / 10);
+  return { durationS: Math.round((n / sr) * 100) / 100, sampleRate: sr, peakDb: db(peak), rmsDb: db(rms(0, n)),
+    first500msDb: db(rms(0, half)), last500msDb: db(rms(n - half, n)), firstSoundMs: firstSound < 0 ? null : firstSound * 50,
+    silent: db(peak) < -50 };
+}
+
+async function start() {
+  if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; $("play").disabled = true; }
+  t = { tap: performance.now() };
+  $("rec").classList.add("on"); $("rec").textContent = "Stop recording"; $("status").textContent = "Starting…";
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    t.gotMic = performance.now();
+    rec = new MediaRecorder(stream);
+    chunks = [];
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) { chunks.push(e.data); if (t.firstData == null) t.firstData = performance.now(); } };
+    rec.onstart = () => { t.started = performance.now(); $("status").textContent = "Recording… speak now."; };
+    rec.onerror = (e) => { t.error = String(e.error && e.error.name || e.type); };
+    rec.onstop = finish;
+    rec.start(1000);
+  } catch (e) {
+    t.error = (e && e.name) || "Error";
+    trials.push({ trial: trials.length + 1, error: t.error, sinceLoadS: Math.round((t.tap - pageLoaded) / 1000) });
+    render(); reset("Could not start: " + t.error);
+  }
+}
+
+function stop() {
+  if (!rec) return;
+  t.stopTap = performance.now();
+  $("status").textContent = "Stopping…";
+  try { rec.stop(); } catch (e) { t.error = e.name; finish(); }
+}
+
+async function finish() {
+  t.stopped = performance.now();
+  const type = (rec && rec.mimeType) || (chunks[0] && chunks[0].type) || "";
+  if (stream) stream.getTracks().forEach((tr) => tr.stop());   // microphone off
+  const blob = new Blob(chunks, { type });
+  const r = { trial: trials.length + 1, sinceLoadS: Math.round((t.tap - pageLoaded) / 1000), mimeType: type, chunks: chunks.length, bytes: blob.size,
+    tapToMicMs: ms(t.tap, t.gotMic), tapToStartMs: ms(t.tap, t.started), tapToFirstDataMs: ms(t.tap, t.firstData),
+    recordedS: t.started && t.stopTap ? Math.round((t.stopTap - t.started) / 100) / 10 : null, stopToFileMs: ms(t.stopTap, t.stopped), error: t.error || null };
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await ac.decodeAudioData(await blob.arrayBuffer());
+    Object.assign(r, levels(buf));
+    r.missingAtEndS = r.recordedS != null ? Math.round((r.recordedS - r.durationS) * 100) / 100 : null;
+    ac.close();
+  } catch (e) { r.decodeError = (e && e.name) || "Error"; }
+  trials.push(r);
+  lastUrl = URL.createObjectURL(blob); $("play").disabled = !blob.size;
+  rec = null; stream = null; chunks = [];
+  render();
+  reset(r.silent ? "Trial " + r.trial + ": SILENT recording." : r.decodeError ? "Trial " + r.trial + ": could not decode." : "Trial " + r.trial + " done. Play it back to check the last word.");
+}
+
+function reset(msg) { $("rec").classList.remove("on"); $("rec").textContent = "Start recording"; $("status").textContent = msg; }
+function render() {
+  $("out").innerHTML = "";
+  for (const r of trials) {
+    const line = document.createElement("pre");
+    line.className = r.silent || r.error || r.decodeError ? "bad" : "ok";
+    line.textContent = JSON.stringify(r);
+    $("out").appendChild(line);
+  }
+}
+
+$("rec").onclick = () => (rec ? stop() : start());
+$("play").onclick = () => { if (lastUrl) new Audio(lastUrl).play(); };
+$("copy").onclick = async () => {
+  const text = JSON.stringify({ env, trials }, null, 1);
+  try { await navigator.clipboard.writeText(text); $("status").textContent = "Copied. Paste it into the chat."; }
+  catch { $("status").textContent = "Copy failed: select the results text and copy it by hand."; }
+};
+</script>
+</body>
+</html>
