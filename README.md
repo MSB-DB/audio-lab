@@ -25,3 +25,17 @@ starts and missing last words over repeated starts; a pause test prompts with
 dictation. The page stores nothing and sends nothing; its only request is the
 synthetic voice clip from this site. Results contain counts and timings,
 never the words heard.
+
+## On-device speech model test (`stt.html`, V0-3)
+
+Can an open speech model run on the iPhone? Loads Whisper tiny.en or base.en
+(q8 ONNX) with Transformers.js on the CPU (WebAssembly) or GPU (WebGPU), then
+times transcription of two synthetic clips with known scripts
+(`clips/stt-short.m4a`, 8 s; `clips/stt-long.m4a`, 44 s; made with the macOS
+`say` command) and reports the word error rate. It can also transcribe a
+recording of your own voice on the phone; that recording and its text stay in
+page memory and are never included in the copied results. A 10-minute run
+repeats the short clip for a battery check. All library, runtime and model
+files are served from `stt/` on this site (sources, versions, licences and
+checksums in `stt/README.md`); the page contacts no other server and stores
+nothing, so the model downloads again each time it is loaded.
