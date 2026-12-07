@@ -39,3 +39,7 @@ repeats the short clip for a battery check. All library, runtime and model
 files are served from `stt/` on this site (sources, versions, licences and
 checksums in `stt/README.md`); the page contacts no other server and stores
 nothing, so the model downloads again each time it is loaded.
+
+## eval.html: real-speech accuracy screen (V1-lean)
+
+Read 44 short scripted sentences (fictional names, places and numbers) plus a few extra items. Whisper tiny.en transcribes each one on the phone (CPU), and every name, date, time, address and number is scored as ok, ambiguous, near (names) or wrong (`eval/score.mjs`, prompts in `eval/prompts.json`). Each recording stays in page memory only until it is scored, then it is discarded. Nothing is stored and nothing is sent. Copied results hold the scores and the transcripts of the scripted sentences; for set D (your own words), scores only. This is an initial accuracy screen, not launch validation.

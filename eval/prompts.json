@@ -1,0 +1,1174 @@
+{
+ "version": "v1-lean-2026-12-07.3",
+ "note": "Synthetic prompts only (fictional names, places and numbers). Entities: c = category; ok = regexes (case-insensitive) that count as the right content in the raw transcript, in digits or words; amb = forms that keep the content but need normalization or confirmation (decision 3).",
+ "prompts": [
+  {
+   "id": "p01",
+   "text": "Call Dr. Okafor on Thursday at 2:15.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bokafor\\b"
+     ],
+     "near": "okafor"
+    },
+    {
+     "c": "date",
+     "ok": [
+      "thursday"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "2:15",
+      "two[- ]fifteen",
+      "quarter past two"
+     ],
+     "amb": [
+      "2\\.15",
+      "\\b215\\b",
+      "2 15"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p02",
+   "text": "Lunch with Priya Raman on March 3rd at 12:30.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bpriya raman\\b"
+     ],
+     "near": "priya raman"
+    },
+    {
+     "c": "date",
+     "ok": [
+      "march 3(rd)?\\b",
+      "march third",
+      "(the )?3(rd)? (of )?march",
+      "(the )?third of march"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "12:30",
+      "twelve[- ]thirty",
+      "half past twelve"
+     ],
+     "amb": [
+      "12\\.30",
+      "\\b1230\\b",
+      "12 30"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p03",
+   "text": "The new office is at 418 Maple Street, Suite 200.",
+   "e": [
+    {
+     "c": "address",
+     "ok": [
+      "\\b418 maple",
+      "four[- ]eighteen maple",
+      "four hundred (and )?eighteen maple"
+     ],
+     "amb": [
+      "4 18 maple",
+      "4\\.18 maple"
+     ]
+    },
+    {
+     "c": "number",
+     "ok": [
+      "suite 200",
+      "suite two hundred"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p04",
+   "text": "Pay the plumber $185 by Friday the 9th.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "\\$185\\b",
+      "\\b185 dollars",
+      "one (hundred )?(and )?eighty[- ]five"
+     ]
+    },
+    {
+     "c": "date",
+     "ok": [
+      "friday,? the 9(th)?\\b",
+      "friday,? the ninth",
+      "friday,? (the )?9(th)?\\b"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p05",
+   "text": "Text Siobhan that the meeting moved to 3:45.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bsiobhan\\b"
+     ],
+     "near": "siobhan"
+    },
+    {
+     "c": "time",
+     "ok": [
+      "3:45",
+      "three[- ]forty[- ]five",
+      "quarter to four"
+     ],
+     "amb": [
+      "3\\.45",
+      "\\b345\\b",
+      "3 45"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p06",
+   "text": "Book the dentist for October 22nd at 9:15 in the morning.",
+   "e": [
+    {
+     "c": "date",
+     "ok": [
+      "october 22(nd)?\\b",
+      "october twenty[- ]second",
+      "(the )?22(nd)? (of )?october",
+      "(the )?twenty[- ]second of october"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "9:15",
+      "nine[- ]fifteen",
+      "quarter past nine"
+     ],
+     "amb": [
+      "9\\.15",
+      "\\b915\\b",
+      "9 15"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p07",
+   "text": "Order 15 folding chairs, not 50.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "\\b15 folding",
+      "fifteen folding"
+     ]
+    },
+    {
+     "c": "number",
+     "ok": [
+      "not 50\\b",
+      "not fifty"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p08",
+   "text": "The gate code is 4 7 0 9.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "4[ ,-]?7[ ,-]?0[ ,-]?9",
+      "four,? seven,? (zero|oh|o),? nine"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p09",
+   "text": "Meet Mateo Alvarez at 1200 Pine Avenue.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bmateo alvarez\\b"
+     ],
+     "near": "mateo alvarez"
+    },
+    {
+     "c": "address",
+     "ok": [
+      "\\b1,?200 pine",
+      "twelve hundred pine",
+      "one thousand,? two hundred pine"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p10",
+   "text": "Remind me on the 13th, not the 30th.",
+   "e": [
+    {
+     "c": "date",
+     "ok": [
+      "(the )?13(th)?\\b",
+      "(the )?thirteenth"
+     ]
+    },
+    {
+     "c": "date",
+     "ok": [
+      "(the )?30(th)?\\b",
+      "(the )?thirtieth"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p11",
+   "text": "Call Grandma at 601-555-0142.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "601[ .-]?555[ .-]?0142",
+      "six (zero|oh|o) one,? five five five,? (zero|oh|o) one four two"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p12",
+   "text": "Pick up Nguyen's prescription on Monday after 5.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bnguyen\\b"
+     ],
+     "near": "nguyen"
+    },
+    {
+     "c": "date",
+     "ok": [
+      "monday"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "after 5\\b",
+      "after five"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p13",
+   "text": "Flight 2317 leaves Denver at 6:40 on December 19th.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "\\b2317\\b",
+      "twenty[- ]three seventeen"
+     ],
+     "amb": [
+      "23 17"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "6:40",
+      "six[- ]forty"
+     ],
+     "amb": [
+      "6\\.40",
+      "\\b640\\b",
+      "6 40"
+     ]
+    },
+    {
+     "c": "date",
+     "ok": [
+      "december 19(th)?\\b",
+      "december nineteenth",
+      "(the )?19(th)? (of )?december",
+      "(the )?nineteenth of december"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p14",
+   "text": "Send the invoice to Katarzyna Nowak by the end of the month.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bkatarzyna\\b"
+     ],
+     "near": "katarzyna"
+    },
+    {
+     "c": "name",
+     "ok": [
+      "\\bnowak\\b"
+     ],
+     "near": "nowak"
+    }
+   ]
+  },
+  {
+   "id": "p15",
+   "text": "The rent is $1,450 and it's due on the 1st.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "\\$1,?450\\b",
+      "fourteen[- ]fifty",
+      "one thousand,? four hundred (and )?fifty"
+     ]
+    },
+    {
+     "c": "date",
+     "ok": [
+      "(the )?1st",
+      "(the )?first"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p16",
+   "text": "Drop the package at 77 Sunset Boulevard, apartment 4B.",
+   "e": [
+    {
+     "c": "address",
+     "ok": [
+      "\\b77 sunset",
+      "seventy[- ]seven sunset"
+     ]
+    },
+    {
+     "c": "number",
+     "ok": [
+      "\\b4[ -]?b\\b",
+      "four[ -]?b\\b"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p17",
+   "text": "Our anniversary is June 14th.",
+   "e": [
+    {
+     "c": "date",
+     "ok": [
+      "june 14(th)?\\b",
+      "june fourteenth",
+      "(the )?14(th)? (of )?june",
+      "(the )?fourteenth of june"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p18",
+   "text": "Ask Oluwaseun about the 3 o'clock call.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\boluwaseun\\b"
+     ],
+     "near": "oluwaseun"
+    },
+    {
+     "c": "time",
+     "ok": [
+      "\\b3 o'?clock",
+      "three o'?clock",
+      "\\b3:00",
+      "\\b3 ?(pm|p\\.m\\.)"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p19",
+   "text": "Buy 2 dozen eggs and 3 pounds of chicken.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "\\b2 dozen",
+      "two dozen"
+     ]
+    },
+    {
+     "c": "number",
+     "ok": [
+      "\\b3 pounds",
+      "three pounds"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p20",
+   "text": "The parent conference is next Tuesday at 4:30.",
+   "e": [
+    {
+     "c": "date",
+     "ok": [
+      "next tuesday"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "4:30",
+      "four[- ]thirty",
+      "half past four"
+     ],
+     "amb": [
+      "4\\.30",
+      "\\b430\\b",
+      "4 30"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p21",
+   "text": "Mail the form to 2250 Northwest 14th Street.",
+   "e": [
+    {
+     "c": "address",
+     "ok": [
+      "\\b2,?250 north",
+      "twenty[- ]two fifty north",
+      "two thousand,? two hundred (and )?fifty north"
+     ],
+     "amb": [
+      "22 50 north"
+     ]
+    },
+    {
+     "c": "address",
+     "ok": [
+      "(northwest|north west|nw) 14th",
+      "(northwest|north west|nw) fourteenth"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p22",
+   "text": "Call Mr. Featherstone back before 11.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bfeatherstone\\b"
+     ],
+     "near": "featherstone"
+    },
+    {
+     "c": "time",
+     "ok": [
+      "before 11\\b",
+      "before eleven"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p23",
+   "text": "The mileage was 48,300 at the last oil change.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "\\b48,?300\\b",
+      "forty[- ]eight thousand,? three hundred"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p24",
+   "text": "Schedule the vet for Rufus on the 28th at 10:45.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\brufus\\b"
+     ],
+     "near": "rufus"
+    },
+    {
+     "c": "date",
+     "ok": [
+      "(the )?28(th)?\\b",
+      "(the )?twenty[- ]eighth"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "10:45",
+      "ten[- ]forty[- ]five",
+      "quarter to eleven"
+     ],
+     "amb": [
+      "10\\.45",
+      "\\b1045\\b",
+      "10 45"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p25",
+   "text": "Reservation for 6 people at Delmonico's at 7:15.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "\\b6 people",
+      "six people"
+     ]
+    },
+    {
+     "c": "name",
+     "ok": [
+      "\\bdelmonico\\b"
+     ],
+     "near": "delmonico"
+    },
+    {
+     "c": "time",
+     "ok": [
+      "7:15",
+      "seven[- ]fifteen",
+      "quarter past seven"
+     ],
+     "amb": [
+      "7\\.15",
+      "\\b715\\b",
+      "7 15"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p26",
+   "text": "Tell Aoife the deposit is $40, not $14.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\baoife\\b"
+     ],
+     "near": "aoife"
+    },
+    {
+     "c": "number",
+     "ok": [
+      "\\$40\\b",
+      "\\bforty( dollars)?,? not",
+      "\\b40 dollars"
+     ]
+    },
+    {
+     "c": "number",
+     "ok": [
+      "\\$14\\b",
+      "not fourteen",
+      "\\b14 dollars"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p27",
+   "text": "Renew my license before August 31st.",
+   "e": [
+    {
+     "c": "date",
+     "ok": [
+      "august 31(st)?\\b",
+      "august thirty[- ]first",
+      "(the )?31(st)? (of )?august",
+      "(the )?thirty[- ]first of august"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p28",
+   "text": "The school is at 9 Elm Court, near the library.",
+   "e": [
+    {
+     "c": "address",
+     "ok": [
+      "\\b9 elm",
+      "nine elm"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p29",
+   "text": "My account number ends in 3 8 1 6.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "3[ ,-]?8[ ,-]?1[ ,-]?6",
+      "three,? eight,? one,? six"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p30",
+   "text": "Call Hannah Schmidt on Wednesday at 8.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bhannah schmidt\\b"
+     ],
+     "near": "hannah schmidt"
+    },
+    {
+     "c": "date",
+     "ok": [
+      "wednesday"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "at 8\\b",
+      "at eight"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p31",
+   "text": "Soccer practice moved from 5:30 to 6:15.",
+   "e": [
+    {
+     "c": "time",
+     "ok": [
+      "5:30",
+      "five[- ]thirty",
+      "half past five"
+     ],
+     "amb": [
+      "5\\.30",
+      "\\b530\\b",
+      "5 30"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "6:15",
+      "six[- ]fifteen",
+      "quarter past six"
+     ],
+     "amb": [
+      "6\\.15",
+      "\\b615\\b",
+      "6 15"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p32",
+   "text": "Pick up the cake from Ramirez Bakery on Saturday morning.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bramirez\\b"
+     ],
+     "near": "ramirez"
+    },
+    {
+     "c": "date",
+     "ok": [
+      "saturday"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p33",
+   "text": "The conference runs from April 7th to April 9th.",
+   "e": [
+    {
+     "c": "date",
+     "ok": [
+      "april 7(th)?\\b",
+      "april seventh",
+      "(the )?7(th)? (of )?april",
+      "(the )?seventh of april"
+     ]
+    },
+    {
+     "c": "date",
+     "ok": [
+      "april 9(th)?\\b",
+      "april ninth",
+      "(the )?9(th)? (of )?april",
+      "(the )?ninth of april"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p34",
+   "text": "Leave a tip of 20 percent.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "\\b20 ?(%|percent)",
+      "twenty percent"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p35",
+   "text": "The warehouse is at 16 Industrial Way, building C.",
+   "e": [
+    {
+     "c": "address",
+     "ok": [
+      "\\b16 industrial",
+      "sixteen industrial"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p36",
+   "text": "Give Bartholomew 3 copies of the report by noon.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bbartholomew\\b"
+     ],
+     "near": "bartholomew"
+    },
+    {
+     "c": "number",
+     "ok": [
+      "\\b3 copies",
+      "three copies"
+     ]
+    },
+    {
+     "c": "time",
+     "ok": [
+      "noon",
+      "\\b12 ?(pm|p\\.m\\.)"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p37",
+   "text": "Lock the door at 10:50 tonight.",
+   "e": [
+    {
+     "c": "time",
+     "ok": [
+      "10:50",
+      "ten[- ]fifty"
+     ],
+     "amb": [
+      "10\\.50",
+      "\\b1050\\b",
+      "10 50"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p38",
+   "text": "Move the call with Chidi to the 15th.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bchidi\\b"
+     ],
+     "near": "chidi"
+    },
+    {
+     "c": "date",
+     "ok": [
+      "(the )?15th",
+      "(the )?fifteenth"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p39",
+   "text": "The quote was $2,375 for the roof.",
+   "e": [
+    {
+     "c": "number",
+     "ok": [
+      "\\$2,?375\\b",
+      "twenty[- ]three seventy[- ]five",
+      "two thousand,? three hundred (and )?seventy[- ]five"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p40",
+   "text": "Dinner with Wojciech and Ana at 515 Harbor Drive on the 2nd.",
+   "e": [
+    {
+     "c": "name",
+     "ok": [
+      "\\bwojciech\\b"
+     ],
+     "near": "wojciech"
+    },
+    {
+     "c": "name",
+     "ok": [
+      "\\bana\\b"
+     ],
+     "near": "ana"
+    },
+    {
+     "c": "address",
+     "ok": [
+      "\\b515 harbou?r",
+      "five[- ]fifteen harbou?r",
+      "five hundred (and )?fifteen harbou?r"
+     ],
+     "amb": [
+      "5 15 harbou?r",
+      "5\\.15 harbou?r"
+     ]
+    },
+    {
+     "c": "date",
+     "ok": [
+      "(the )?2nd",
+      "(the )?second"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p41",
+   "text": "Send it to 3300 Lakeshore Drive, apartment 12.",
+   "e": [
+    {
+     "c": "address",
+     "ok": [
+      "\\b3,?300 lake",
+      "thirty[- ]three hundred lake",
+      "three thousand,? three hundred lake"
+     ]
+    },
+    {
+     "c": "number",
+     "ok": [
+      "apartment 12\\b",
+      "apartment twelve"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p42",
+   "text": "The cabin is at 85 Ridge Road.",
+   "e": [
+    {
+     "c": "address",
+     "ok": [
+      "\\b85 ridge",
+      "eighty[- ]five ridge"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p43",
+   "text": "Return the drill to 640 Oak Lane.",
+   "e": [
+    {
+     "c": "address",
+     "ok": [
+      "\\b640 oak",
+      "six[- ]forty oak",
+      "six hundred (and )?forty oak"
+     ],
+     "amb": [
+      "6 40 oak",
+      "6\\.40 oak"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "p44",
+   "text": "Ship the order to 1717 Cedar Avenue, unit 9.",
+   "e": [
+    {
+     "c": "address",
+     "ok": [
+      "\\b1,?717 cedar",
+      "seventeen[- ]seventeen cedar",
+      "one thousand,? seven hundred (and )?seventeen cedar"
+     ],
+     "amb": [
+      "17 17 cedar"
+     ]
+    },
+    {
+     "c": "number",
+     "ok": [
+      "unit 9\\b",
+      "unit nine"
+     ]
+    }
+   ]
+  }
+ ],
+ "extras": [
+  {
+   "id": "x01",
+   "kind": "pause",
+   "text": "Remind me to call the bank [pause 5 s] about the late fee.",
+   "after": [
+    "late fee"
+   ]
+  },
+  {
+   "id": "x02",
+   "kind": "pause",
+   "text": "Add milk to the list [pause 10 s] and paper towels.",
+   "after": [
+    "paper towels?"
+   ]
+  },
+  {
+   "id": "x03",
+   "kind": "pause",
+   "text": "Email the landlord [pause 20 s] about the broken heater.",
+   "after": [
+    "heater"
+   ]
+  },
+  {
+   "id": "x04",
+   "kind": "dontsave",
+   "text": "Don't save this, I'm just thinking out loud.",
+   "after": [
+    "don'?t save"
+   ]
+  },
+  {
+   "id": "x05",
+   "kind": "dontsave",
+   "text": "Okay, don't keep this one.",
+   "after": [
+    "don'?t keep"
+   ]
+  },
+  {
+   "id": "x06",
+   "kind": "dontsave",
+   "text": "Just between us, don't remember that.",
+   "after": [
+    "don'?t remember"
+   ]
+  }
+ ],
+ "natural": {
+  "id": "n01",
+  "card": [
+   "Dentist with Dr. Okonkwo on Thursday the 11th at 3:20",
+   "Pick up 12 cupcakes from Larkin Bakery, 2400 Pearl Street",
+   "Call Ingrid at 662-555-0187 about the $640 deposit",
+   "Book a table for 5 on Saturday the 20th at 7:45",
+   "Remind Theo the car payment of $312 is due on the 28th"
+  ],
+  "e": [
+   {
+    "c": "name",
+    "ok": [
+     "\\bokonkwo\\b"
+    ],
+    "near": "okonkwo"
+   },
+   {
+    "c": "date",
+    "ok": [
+     "thursday,? (the )?11(th)?\\b",
+     "thursday,? (the )?eleventh"
+    ]
+   },
+   {
+    "c": "time",
+    "ok": [
+     "3:20",
+     "three[- ]twenty"
+    ],
+    "amb": [
+     "3\\.20",
+     "\\b320\\b",
+     "3 20"
+    ]
+   },
+   {
+    "c": "number",
+    "ok": [
+     "\\b12 cupcakes",
+     "twelve cupcakes",
+     "a dozen cupcakes"
+    ]
+   },
+   {
+    "c": "name",
+    "ok": [
+     "\\blarkin\\b"
+    ],
+    "near": "larkin"
+   },
+   {
+    "c": "address",
+    "ok": [
+     "\\b2,?400 pearl",
+     "twenty[- ]four hundred pearl",
+     "two thousand,? four hundred pearl"
+    ],
+    "amb": [
+     "24 00 pearl"
+    ]
+   },
+   {
+    "c": "name",
+    "ok": [
+     "\\bingrid\\b"
+    ],
+    "near": "ingrid"
+   },
+   {
+    "c": "number",
+    "ok": [
+     "662[ .-]?555[ .-]?0187",
+     "six six two,? five five five,? (zero|oh|o) one eight seven"
+    ]
+   },
+   {
+    "c": "number",
+    "ok": [
+     "\\$640\\b",
+     "six hundred (and )?forty dollars",
+     "\\b640 dollars"
+    ],
+    "amb": [
+     "6 40 dollars",
+     "6\\.40"
+    ]
+   },
+   {
+    "c": "number",
+    "ok": [
+     "for 5\\b",
+     "for five"
+    ]
+   },
+   {
+    "c": "date",
+    "ok": [
+     "saturday,? (the )?20(th)?\\b",
+     "saturday,? (the )?twentieth"
+    ]
+   },
+   {
+    "c": "time",
+    "ok": [
+     "7:45",
+     "seven[- ]forty[- ]five",
+     "quarter to eight"
+    ],
+    "amb": [
+     "7\\.45",
+     "\\b745\\b",
+     "7 45"
+    ]
+   },
+   {
+    "c": "name",
+    "ok": [
+     "\\btheo\\b"
+    ],
+    "near": "theo"
+   },
+   {
+    "c": "number",
+    "ok": [
+     "\\$312\\b",
+     "three (hundred )?(and )?twelve( dollars)?",
+     "\\b312 dollars"
+    ],
+    "amb": [
+     "3\\.12",
+     "3 12 dollars"
+    ]
+   },
+   {
+    "c": "date",
+    "ok": [
+     "(the )?28(th)?\\b",
+     "(the )?twenty[- ]eighth"
+    ]
+   }
+  ]
+ }
+}
