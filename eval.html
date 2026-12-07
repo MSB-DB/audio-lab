@@ -7,8 +7,8 @@
 <title>Audio Lab: Real-speech accuracy (V1-lean)</title>
 <!--
   V1-lean: read short scripted sentences (fictional names, places and numbers)
-  and the on-device model (Whisper tiny.en, CPU) transcribes each one on the
-  phone. Each entity (name, date, time, address, number) is scored as right,
+  and BOTH on-device models (Whisper tiny.en and base.en, CPU) transcribe the
+  same recording on the phone, one after the other. Each entity (name, date, time, address, number) is scored as right,
   ambiguous (needs confirmation), near (name misspelt slightly) or wrong.
   Audio stays in page memory only until the sentence is scored, then it is
   discarded; nothing is stored (no localStorage, IndexedDB, cookies or caches)
@@ -34,12 +34,12 @@
 </head>
 <body>
 <h1>Real-speech accuracy test (V1-lean)</h1>
-<div class="mut">Runs on the phone. Nothing is saved or sent. Each recording is discarded once it has been scored.</div>
+<div class="mut">Runs on the phone. Nothing is saved or sent. Each recording is transcribed by both models, scored, then discarded.</div>
 
 <div class="card"><pre id="env"></pre></div>
 
 <div class="card">
-  <div><button id="load">1. Load speech model (about 70 MB)</button></div>
+  <div><button id="load">1. Load both speech models (about 120 MB)</button></div>
   <div>
     <button class="set" data-set="A" disabled>A: Quiet (44)</button>
     <button class="set" data-set="B" disabled>B: Noisy (20)</button>
@@ -70,7 +70,8 @@ tf.allowRemoteModels = false; tf.allowLocalModels = true; tf.localModelPath = "s
 tf.useBrowserCache = false; if ("useWasmCache" in tf) tf.useWasmCache = false;
 tf.backends.onnx.wasm.wasmPaths = base + "ort/"; tf.backends.onnx.wasm.numThreads = 1;
 
-const env = { page: "eval v1-lean-1", ua: navigator.userAgent, standalone: !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches), model: "whisper-tiny.en", device: "wasm" };
+const MODELS = ["whisper-tiny.en", "whisper-base.en"], SHORT = { "whisper-tiny.en": "tiny", "whisper-base.en": "base" };
+const env = { page: "eval v1-lean-2", ua: navigator.userAgent, standalone: !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches), models: MODELS, device: "wasm" };
 $("env").textContent = JSON.stringify(env, null, 1);
 const P = await (await fetch("eval/prompts.json")).json();
 env.prompts = P.version;
@@ -81,16 +82,23 @@ const SETS = {
   D: [{ ...P.natural, cond: "quiet", text: "Using the list below, say these plans in your own words, as you would to a friend. Take 1 to 2 minutes. Use only the details on the list." }],
 };
 const HINT = { A: "Quiet room. Read each sentence naturally, as you'd say it.", B: "Turn on a TV, music or a kitchen fan at normal volume, phone at arm's length on the table.", C: "Stay silent where it says [pause]; the counter shows the seconds.", D: "Your own words. Only the scores are copied, never the text." };
-const results = []; let asr = null, set = null, idx = 0, item = null, attempt = 1, busy = false;
+const results = []; const asr = {}; let set = null, idx = 0, item = null, attempt = 1, busy = false;
 const now = () => performance.now(), r2 = (x) => Math.round(x * 100) / 100;
 const setStatus = (s) => { $("status").textContent = s; };
 
 $("load").onclick = async () => {
-  $("load").disabled = true; setStatus("Downloading and loading the model… about a minute on Wi-Fi.");
-  const t0 = now();
-  try { asr = await pipeline("automatic-speech-recognition", "whisper-tiny.en", { device: "wasm", dtype: "q8" });
-    env.loadS = r2((now() - t0) / 1000); document.querySelectorAll(".set").forEach((b) => (b.disabled = false)); setStatus("Loaded. Choose set A to start.");
-  } catch (e) { setStatus("Could not load: " + ((e && e.message) || e)); $("load").disabled = false; }
+  $("load").disabled = true; env.loadS = {};
+  for (const m of MODELS) {
+    if (asr[m]) continue;
+    setStatus("Downloading and loading " + SHORT[m] + "… " + (m.includes("base") ? "base can take 2-3 minutes the first time." : "about a minute."));
+    const t0 = now();
+    try { asr[m] = await pipeline("automatic-speech-recognition", m, { device: "wasm", dtype: "q8" }); env.loadS[SHORT[m]] = r2((now() - t0) / 1000); }
+    catch (e) { env.loadS[SHORT[m]] = "failed: " + String((e && e.message) || e).slice(0, 120); }
+  }
+  const ok = MODELS.filter((m) => asr[m]).map((m) => SHORT[m]);
+  if (!ok.length) { setStatus("Could not load either model."); $("load").disabled = false; return; }
+  document.querySelectorAll(".set").forEach((b) => (b.disabled = false));
+  setStatus("Loaded: " + ok.join(" and ") + ". Choose set A to start.");
 };
 document.querySelectorAll(".set").forEach((b) => (b.onclick = () => { if (busy || mr) return; set = b.dataset.set; idx = 0; show(); }));
 
@@ -114,7 +122,7 @@ async function to16k(ab) {
 let mr = null, stream = null, chunks = [], tick = null, t0 = 0, autoStop = null;
 $("rec").onclick = async () => {
   if (mr) { $("rec").disabled = true; setStatus("Finishing…"); clearTimeout(autoStop); setTimeout(() => mr && mr.stop(), 700); return; }
-  if (busy || !item) return;
+  if (busy || !item || !Object.keys(asr).length) return;
   busy = true; $("rec").disabled = true; $("heard").innerHTML = "";
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -133,16 +141,25 @@ async function onStop() {
   $("rec").classList.remove("on"); $("rec").textContent = "Record"; setStatus("Transcribing on the phone…");
   try {
     let audio = await to16k(await blob.arrayBuffer()); blob = null;
-    const ts = now(); const out = await asr(audio, audio.length > 30 * 16000 ? { chunk_length_s: 30, stride_length_s: 5 } : {});
-    const text = ((out && out.text) || "").trim(); const audioS = r2(audio.length / 16000); audio = null; // recording discarded here
-    const r = { set, id: item.id, cond: item.cond, attempt, audioS, transcribeS: r2((now() - ts) / 1000) };
-    if (item.e) r.entities = scorePrompt(text, item);
-    if (item.after) { const t = text.toLowerCase(); r.keptAfter = item.after.every((a) => new RegExp(a, "i").test(t)); r.words = t.split(/\s+/).filter(Boolean).length; }
-    if (set !== "D") r.text = text;
+    const audioS = r2(audio.length / 16000), opts = audio.length > 30 * 16000 ? { chunk_length_s: 30, stride_length_s: 5 } : {};
+    const r = { set, id: item.id, cond: item.cond, attempt, audioS };
+    for (const m of MODELS) {
+      if (!asr[m]) continue;
+      setStatus("Transcribing with " + SHORT[m] + "…");
+      const ts = now(); const out = await asr[m](audio, opts); const text = ((out && out.text) || "").trim();
+      const x = { transcribeS: r2((now() - ts) / 1000) };
+      if (item.e) x.entities = scorePrompt(text, item);
+      if (item.after) { const t = text.toLowerCase(); x.keptAfter = item.after.every((a) => new RegExp(a, "i").test(t)); x.words = t.split(/\s+/).filter(Boolean).length; }
+      if (set !== "D") x.text = text;
+      r[SHORT[m]] = x;
+    }
+    audio = null; // recording discarded here, after both models
     const prev = results.findIndex((x) => x.set === set && x.id === item.id); if (prev >= 0) results.splice(prev, 1); // a redo replaces the misread attempt
     results.push(r); render();
-    const marks = (r.entities || []).map((x) => '<span class="' + (x.r === "ok" ? "ok" : x.r === "wrong" ? "bad" : "amb") + '">' + x.c + ": " + x.r + "</span>").join(" · ");
-    $("heard").innerHTML = (set !== "D" ? "<div>“" + text.replace(/[<&]/g, "") + "”</div>" : "") + "<div>" + marks + (item.after ? (r.keptAfter ? ' <span class="ok">kept the end</span>' : ' <span class="bad">lost the end</span>') : "") + "</div>";
+    $("heard").innerHTML = ["tiny", "base"].filter((k) => r[k]).map((k) => { const x = r[k];
+      const marks = (x.entities || []).map((e) => '<span class="' + (e.r === "ok" ? "ok" : e.r === "wrong" ? "bad" : "amb") + '">' + e.c + ": " + e.r + "</span>").join(" · ");
+      return "<div><b>" + k + "</b> (" + x.transcribeS + " s) " + (set !== "D" ? "“" + x.text.replace(/[<&]/g, "") + "” " : "") + marks +
+        (item.after ? (x.keptAfter ? ' <span class="ok">kept the end</span>' : ' <span class="bad">lost the end</span>') : "") + "</div>"; }).join("");
     setStatus(set === "D" ? "Scored. (Your words are not shown or copied.)" : "Scored. Next, or redo if you misread the sentence.");
   } catch (e) { setStatus("Failed: " + ((e && e.message) || e)); }
   busy = false; $("rec").disabled = true; $("next").disabled = false; $("redo").disabled = false;
@@ -154,15 +171,14 @@ $("next").onclick = () => {
   else { item = null; $("prompt").textContent = "Set " + set + " done. Tap Copy results and paste them, then start the next set."; $("card").style.display = "none"; $("rec").disabled = $("next").disabled = $("redo").disabled = true; $("heard").innerHTML = ""; setStatus("Set " + set + " finished."); }
 };
 
-function render() {
-  const bySet = {};
-  for (const r of results) if (r.entities) (bySet[r.set + "-" + r.cond] ??= []).push(...r.entities);
-  const t = Object.fromEntries(Object.entries(bySet).map(([k, v]) => [k, tally(v)]));
-  $("tally").textContent = results.length + " sentences scored\n" + JSON.stringify(t, null, 1);
+function summary() {
+  const by = {};
+  for (const r of results) for (const k of ["tiny", "base"]) if (r[k] && r[k].entities) (by[k + " " + r.set + "-" + r.cond] ??= []).push(...r[k].entities);
+  return Object.fromEntries(Object.entries(by).map(([k, v]) => [k, tally(v)]));
 }
+function render() { $("tally").textContent = results.length + " recordings scored\n" + JSON.stringify(summary(), null, 1); }
 $("copy").onclick = async () => {
-  const bySet = {}; for (const r of results) if (r.entities) (bySet[r.set + "-" + r.cond] ??= []).push(...r.entities);
-  const text = JSON.stringify({ env, summary: Object.fromEntries(Object.entries(bySet).map(([k, v]) => [k, tally(v)])), results });
+  const text = JSON.stringify({ env, summary: summary(), results });
   try { await navigator.clipboard.writeText(text); setStatus("Copied. Paste it into the chat."); }
   catch { setStatus("Copy failed: select the results text and copy it by hand."); }
 };
