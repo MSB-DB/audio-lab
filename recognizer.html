@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Recognizer">
+<title>Audio Lab: Recognizer (V0-2)</title>
+<!--
+  V0-2: the browser speech recognizer with an explicit lifecycle. Isolated
+  test page, independent of the product code. One new recognizer per capture;
+  Stop waits 0.7 s, then asks the recognizer to finish (stop(), not abort())
+  and keeps what it heard; 300 ms settle before the next start; if the
+  recognizer ends by itself mid-capture a new one is started and the gap is
+  timed. Recognition itself is done by iOS (as with keyboard dictation).
+  Nothing is stored (no localStorage, IndexedDB, cookies or cache) and the page
+  sends nothing anywhere; the only network request it makes is the synthetic
+  voice clip (clips/long.m4a) from this same site. Results hold counts and
+  timings only, never the words heard, and leave the phone only if copied by hand.
+-->
+<style>
+  :root { --bg:#151515; --fg:#eee; --mut:#9a9a9a; --card:#222; --line:#383838; --acc:#7bb6a0; --bad:#e07a6a; --ok:#8fd19e; }
+  @media (prefers-color-scheme: light) { :root { --bg:#fafafa; --fg:#111; --mut:#555; --card:#fff; --line:#ddd; --acc:#2f7d62; --bad:#b33b2b; --ok:#2b7a3d; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 -apple-system, system-ui, sans-serif; padding:16px; padding-top:max(16px, env(safe-area-inset-top)); }
+  h1 { font-size:20px; margin:0 0 4px; } .mut { color:var(--mut); font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin:12px 0; }
+  button { font:inherit; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--fg); padding:12px 14px; margin:4px 4px 4px 0; }
+  button:disabled { opacity:.5; }
+  #rec { width:100%; padding:22px; font-size:20px; background:var(--acc); color:#000; border:0; }
+  #rec.on { background:var(--bad); }
+  #big { font-size:28px; font-weight:600; margin:8px 0; min-height:36px; }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:13px; margin:0; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+</style>
+</head>
+<body>
+<h1>Recognizer test (V0-2)</h1>
+<div class="mut">Nothing is saved or sent by this page. Results show counts and timings, never your words.</div>
+
+<div class="card"><pre id="env"></pre></div>
+
+<div class="card">
+  <div id="tally" class="mut">Starts: 0 · Deaf: 0</div>
+  <div id="big"></div>
+  <button id="rec">Start</button>
+  <div id="status" class="mut">Ready.</div>
+  <div style="margin-top:8px">
+    <button id="pause">Pause test</button>
+    <button id="voice">Play voice clip</button>
+    <button id="voiceStop" disabled>Stop voice</button>
+    <button id="copy">Copy results</button>
+  </div>
+</div>
+
+<div class="card"><pre id="out">No trials yet.</pre></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const env = { page: "recognizer v0-2.0", ua: navigator.userAgent,
+  standalone: !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches), recognizer: !!SR };
+$("env").textContent = JSON.stringify(env, null, 1);
+
+const POST_MS = 700, SETTLE_MS = 300, GUARD_MS = 3000;
+const NUM = ["one", "two", "three", "four", "five"];
+const trials = [];
+let t = null, rec = null, settleUntil = 0, pageLoaded = performance.now();
+let voice = null, voiceEnd = null, voiceHow = null;
+const now = () => performance.now();
+const ms = (a, b) => (a != null && b != null ? Math.round(b - a) : null);
+
+// Words heard, normalised to compare with the test phrase; never stored or shown.
+function words(text) {
+  return text.toLowerCase().replace(/[1-5]/g, (d) => " " + NUM[+d - 1] + " ").replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
+}
+
+function newRecognizer() {
+  const r = new SR();
+  r.continuous = true; r.interimResults = true; r.lang = "en-US";
+  r.segText = "";
+  r.onstart = () => { if (t.startedAt == null) t.startedAt = now(); };
+  r.onaudiostart = () => {
+    if (t.audioAt == null) t.audioAt = now();
+    if (t.gapFrom != null) { t.gapsMs.push(ms(t.gapFrom, now())); t.gapFrom = null; }
+    if (r === rec && !t.stopping) setStatus(t.pause ? "Listening." : "Listening… speak now.");
+  };
+  r.onresult = (e) => {
+    if (t.firstResultAt == null) t.firstResultAt = now();
+    let s = ""; for (let i = 0; i < e.results.length; i++) s += " " + e.results[i][0].transcript;
+    if (!t.stopping || words(s).length >= words(r.segText).length) r.segText = s; // ignore a shorter resend after stop
+  };
+  r.onerror = (e) => { t.errors.push(e.error || "error"); };
+  r.onend = () => {
+    if (r !== rec) return;
+    t.segments.push(r.segText); r.segText = "";
+    if (t.stopping) return finish("stopped");
+    // Ended by itself during a capture: start a new recognizer and time the gap.
+    t.restarts++; t.gapFrom = now();
+    detach(r); rec = newRecognizer();
+    try { rec.start(); } catch (e) { t.errors.push("restart-" + (e.name || "error")); finish("restart refused"); }
+  };
+  return r;
+}
+function detach(r) { r.onstart = r.onaudiostart = r.onresult = r.onerror = r.onend = null; }
+
+function start(pause) {
+  if (rec || now() < settleUntil) return;           // one capture at a time; settle + start guard
+  if (voice && !voice.paused) { voice.pause(); voiceEnd = now(); voiceHow = "voice stopped by Start"; $("voiceStop").disabled = true; }
+  t = { trial: trials.length + 1, pause: !!pause, tap: now(), segments: [], errors: [], restarts: 0, gapsMs: [], gapFrom: null, heardAt: {},
+    afterVoice: voiceEnd != null ? voiceHow + ", " + Math.round((now() - voiceEnd) / 100) / 10 + " s before" : null };
+  $("rec").classList.add("on"); $("rec").textContent = "Stop"; setStatus("Starting… wait.");
+  rec = newRecognizer();
+  try { rec.start(); } catch (e) { t.errors.push(e.name || "error"); finish("start refused"); return; }
+  if (pause) runPauseScript();
+}
+
+function stop() {
+  if (!rec || !t || t.stopTap != null) return;
+  t.stopTap = now(); setStatus("Finishing…");
+  setTimeout(() => {
+    if (!rec) return;
+    t.stopping = true;
+    t.guard = setTimeout(() => { t.errors.push("no-end-after-stop"); const r = rec; if (r) { t.segments.push(r.segText); detach(r); try { r.abort(); } catch {} } finish("aborted after 3 s"); }, GUARD_MS);
+    try { rec.stop(); } catch { finish("stop threw"); }
+  }, POST_MS);
+}
+
+function finish(how) {
+  if (!t || t.done) return;
+  t.done = true; clearTimeout(t.guard); clearTimeout(t.script);
+  if (rec) { detach(rec); try { rec.abort(); } catch {} rec = null; }
+  const w = words(t.segments.join(" "));
+  const idx = NUM.map((n) => w.indexOf(n));
+  const r = { trial: t.trial, test: t.pause ? "pause" : "start", sinceLoadS: Math.round((t.tap - pageLoaded) / 1000), afterVoice: t.afterVoice,
+    tapToStartMs: ms(t.tap, t.startedAt), tapToAudioMs: ms(t.tap, t.audioAt), tapToFirstWordsMs: ms(t.tap, t.firstResultAt),
+    lengthS: t.stopTap ? Math.round((t.stopTap - t.tap) / 100) / 10 : Math.round((now() - t.tap) / 100) / 10,
+    wordsHeard: w.length, numbersHeard: NUM.filter((n, i) => idx[i] >= 0).join(","), lastWordOk: idx[4] >= 0,
+    restarts: t.restarts, gapsMs: t.gapsMs, errors: t.errors, ended: how };
+  if (t.pause) r.pauseWords = NUM.slice(0, 4).map((n) => n + (idx[NUM.indexOf(n)] >= 0 ? ":yes" : ":no")).join(" ");
+  r.deaf = w.length === 0 && !t.errors.some((e) => e === "not-allowed" || e === "service-not-allowed");
+  trials.push(r); t = null;
+  settleUntil = now() + SETTLE_MS;
+  $("rec").classList.remove("on"); $("rec").textContent = "Start"; $("big").textContent = "";
+  setStatus(r.deaf ? "Start " + r.trial + ": NOTHING HEARD." : "Start " + r.trial + " done.");
+  render();
+}
+
+// Pause test: prompts with 3, 10 and 30 s silences, then stops by itself.
+function runPauseScript() {
+  const steps = [["Say ONE", 2500], ["Quiet… 3 s", 3000], ["Say TWO", 2500], ["Quiet… 10 s", 10000], ["Say THREE", 2500], ["Quiet… 30 s", 30000], ["Say FOUR", 3000]];
+  let i = 0; const tr = t;
+  const next = () => {
+    if (t !== tr || tr.done) return;
+    if (i >= steps.length) { $("big").textContent = ""; return stop(); }
+    const [label, dur] = steps[i++];
+    $("big").textContent = label;
+    tr.script = setTimeout(next, dur);
+  };
+  next();
+}
+
+function setStatus(s) { $("status").textContent = s; }
+function render() {
+  $("out").innerHTML = "";
+  for (const r of trials) {
+    const line = document.createElement("pre");
+    line.className = r.deaf || r.errors.length ? "bad" : "ok";
+    line.textContent = JSON.stringify(r);
+    $("out").appendChild(line);
+  }
+  const starts = trials.filter((r) => r.test === "start");
+  $("tally").textContent = "Starts: " + starts.length + " · Deaf: " + starts.filter((r) => r.deaf).length +
+    " · Last word missing: " + starts.filter((r) => !r.deaf && !r.lastWordOk).length;
+}
+
+if (!SR) { setStatus("This browser has no speech recognizer."); $("rec").disabled = $("pause").disabled = true; }
+$("rec").onclick = () => (rec ? stop() : start(false));
+$("pause").onclick = () => { if (!rec) start(true); };
+$("voice").onclick = () => {
+  if (rec) return;
+  if (voice) voice.pause();
+  voice = new Audio("clips/long.m4a");
+  voice.onended = () => { voiceEnd = now(); voiceHow = "voice finished"; $("voiceStop").disabled = true; };
+  voice.play().then(() => { $("voiceStop").disabled = false; setStatus("Voice playing."); })
+    .catch((e) => setStatus("Voice could not play: " + ((e && e.name) || "Error")));
+};
+$("voiceStop").onclick = () => {
+  if (!voice) return;
+  voice.pause(); voiceEnd = now(); voiceHow = "voice cut off"; $("voiceStop").disabled = true;
+  setStatus("Voice stopped mid-sentence. Now tap Start.");
+};
+$("copy").onclick = async () => {
+  const starts = trials.filter((r) => r.test === "start");
+  const summary = { starts: starts.length, deaf: starts.filter((r) => r.deaf).length, lastWordMissing: starts.filter((r) => !r.deaf && !r.lastWordOk).length };
+  const text = JSON.stringify({ env, summary, trials });
+  try { await navigator.clipboard.writeText(text); setStatus("Copied. Paste it into the chat."); }
+  catch { setStatus("Copy failed: select the results text and copy it by hand."); }
+};
+</script>
+</body>
+</html>
