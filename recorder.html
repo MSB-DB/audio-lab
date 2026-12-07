@@ -10,7 +10,8 @@
 <!--
   V0-1: MediaRecorder on iOS Safari. Isolated test page. Records the microphone
   in memory only: nothing is stored (no localStorage, IndexedDB, cookies or
-  cache) and nothing is sent anywhere; no network calls at all. The recording
+  cache) and nothing is sent anywhere. The only network request is the
+  synthetic voice clip (clips/long.m4a) loaded from this same site. The recording
   is dropped when the page closes or the next trial starts. Results are numbers
   only (no audio, no words) and leave the phone only if copied by hand.
 -->
@@ -41,6 +42,11 @@
     <button id="play" disabled>Play last recording</button>
     <button id="copy">Copy results</button>
   </div>
+  <label style="display:block;margin-top:8px"><input type="checkbox" id="post" checked> Keep recording 0.7 s after Stop</label>
+  <div style="margin-top:8px">
+    <button id="voice">Play voice clip</button>
+    <button id="voiceStop" disabled>Stop voice</button>
+  </div>
 </div>
 
 <div class="card"><pre id="out">No trials yet.</pre></div>
@@ -50,7 +56,7 @@
 const $ = (id) => document.getElementById(id);
 const TYPES = ["audio/mp4", "audio/mp4;codecs=mp4a.40.2", "audio/aac", "audio/webm", "audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/wav"];
 const env = {
-  page: "recorder v0-1.1",
+  page: "recorder v0-1.2",
   ua: navigator.userAgent,
   standalone: !!(navigator.standalone || matchMedia("(display-mode: standalone)").matches),
   mediaRecorder: typeof MediaRecorder !== "undefined",
@@ -60,6 +66,7 @@ $("env").textContent = JSON.stringify(env, null, 1);
 
 const trials = [];
 let stream = null, rec = null, chunks = [], t = {}, lastUrl = null, pageLoaded = performance.now();
+let voice = null, voiceEnd = null, voiceHow = null; const POST_MS = 700;
 const db = (x) => (x > 0 ? Math.max(-120, Math.round(20 * Math.log10(x) * 10) / 10) : -120);
 const ms = (a, b) => (a != null && b != null ? Math.round(b - a) : null);
 
@@ -80,6 +87,8 @@ function levels(buf) {
 async function start() {
   if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; $("play").disabled = true; }
   t = { tap: performance.now() };
+  if (voice && !voice.paused) t.afterVoice = "voice still playing";
+  else if (voiceEnd != null) t.afterVoice = voiceHow + ", " + Math.round((t.tap - voiceEnd) / 100) / 10 + " s before";
   $("rec").classList.add("on"); $("rec").textContent = "Stop recording"; $("status").textContent = "Starting…";
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -99,10 +108,12 @@ async function start() {
 }
 
 function stop() {
-  if (!rec) return;
+  if (!rec || t.stopTap != null) return;
   t.stopTap = performance.now();
-  $("status").textContent = "Stopping…";
-  try { rec.stop(); } catch (e) { t.error = e.name; finish(); }
+  t.postRollMs = $("post").checked ? POST_MS : 0;
+  $("status").textContent = t.postRollMs ? "Finishing…" : "Stopping…";
+  const r0 = rec;
+  setTimeout(() => { try { r0.stop(); } catch (e) { t.error = e.name; finish(); } }, t.postRollMs);
 }
 
 async function finish() {
@@ -112,12 +123,13 @@ async function finish() {
   const blob = new Blob(chunks, { type });
   const r = { trial: trials.length + 1, sinceLoadS: Math.round((t.tap - pageLoaded) / 1000), mimeType: type, chunks: chunks.length, bytes: blob.size,
     tapToMicMs: ms(t.tap, t.gotMic), tapToStartMs: ms(t.tap, t.started), tapToFirstDataMs: ms(t.tap, t.firstData),
-    recordedS: t.started && t.stopTap ? Math.round((t.stopTap - t.started) / 100) / 10 : null, stopToFileMs: ms(t.stopTap, t.stopped), error: t.error || null };
+    recordedS: t.started && t.stopTap ? Math.round((t.stopTap - t.started) / 100) / 10 : null, postRollMs: t.postRollMs || 0,
+    stopToFileMs: ms(t.stopTap, t.stopped), afterVoice: t.afterVoice || null, error: t.error || null };
   try {
     const ac = new (window.AudioContext || window.webkitAudioContext)();
     const buf = await ac.decodeAudioData(await blob.arrayBuffer());
     Object.assign(r, levels(buf));
-    r.missingAtEndS = r.recordedS != null ? Math.round((r.recordedS - r.durationS) * 100) / 100 : null;
+    r.missingAtEndS = r.recordedS != null ? Math.round((r.recordedS + (r.postRollMs || 0) / 1000 - r.durationS) * 100) / 100 : null;
     ac.close();
   } catch (e) { r.decodeError = (e && e.name) || "Error"; }
   trials.push(r);
@@ -140,6 +152,18 @@ function render() {
 
 $("rec").onclick = () => (rec ? stop() : start());
 $("play").onclick = () => { if (lastUrl) new Audio(lastUrl).play(); };
+$("voice").onclick = () => {
+  if (voice) voice.pause();
+  voice = new Audio("clips/long.m4a");
+  voice.onended = () => { voiceEnd = performance.now(); voiceHow = "voice finished"; $("voiceStop").disabled = true; };
+  voice.play().then(() => { $("voiceStop").disabled = false; $("status").textContent = "Voice playing."; })
+    .catch((e) => { $("status").textContent = "Voice could not play: " + ((e && e.name) || "Error"); });
+};
+$("voiceStop").onclick = () => {
+  if (!voice) return;
+  voice.pause(); voiceEnd = performance.now(); voiceHow = "voice cut off"; $("voiceStop").disabled = true;
+  $("status").textContent = "Voice stopped mid-sentence. Now tap Start recording.";
+};
 $("copy").onclick = async () => {
   const text = JSON.stringify({ env, trials }, null, 1);
   try { await navigator.clipboard.writeText(text); $("status").textContent = "Copied. Paste it into the chat."; }
